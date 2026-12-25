@@ -609,6 +609,7 @@ export default function App() {
     if (user?.uid) {
       void deleteTransactionDoc(user.uid, txId).catch(() => {});
     }
+    setTxModalState({ open: false, editing: null, defaultType: 'expense' });
     showToast('Movimentação removida.');
   };
 
@@ -772,6 +773,7 @@ export default function App() {
     if (user?.uid) {
       void deleteGoalDoc(user.uid, goalId).catch(() => {});
     }
+    setGoalModalState({ open: false, contributeGoal: null });
     showToast('Meta removida.');
   };
 
@@ -1090,6 +1092,7 @@ export default function App() {
           defaultType={txModalState.defaultType}
           onClose={() => setTxModalState({ open: false, editing: null, defaultType: 'expense' })}
           onSave={handleSaveTransaction}
+          onDelete={handleDeleteTransaction}
         />
       )}
 
@@ -1109,6 +1112,7 @@ export default function App() {
           onClose={() => setGoalModalState({ open: false, contributeGoal: null })}
           onCreateGoal={handleCreateGoal}
           onContribute={handleContributeGoal}
+          onDeleteGoal={handleDeleteGoal}
         />
       )}
 
