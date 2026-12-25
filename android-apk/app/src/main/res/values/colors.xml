@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian">#0A0D0C</color>
+    <color name="sidebar">#111514</color>
+    <color name="surface">#141918</color>
+    <color name="emerald_core">#16C784</color>
+    <color name="emerald_deep">#0F2C22</color>
+    <color name="ink">#F2F7F5</color>
+    <color name="ink_secondary">#B7C8C2</color>
+    <color name="teal_series">#22B8CF</color>
+    <color name="ic_launcher_background">#0A0D0C</color>
+</resources>
