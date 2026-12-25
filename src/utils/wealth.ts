@@ -19,6 +19,7 @@ export interface WealthSummary {
   positiveWealth: number;
   adjustedNetWorth: number;
   freeToSpend: number;
+  committedCash: number;
   reservedAssets: number;
   cardOpenDebt: number;
   cardAvailableLimit: number;
@@ -34,7 +35,7 @@ export function getBillDueStatus(bill: PayableBill, today = todayISODate()): Bil
 
 export function billDueStatusLabel(status: BillDueStatus): string {
   if (status === 'paid') return 'Paga';
-  if (status === 'overdue') return 'Vencida';
+  if (status === 'overdue') return 'Atrasada';
   if (status === 'due_today') return 'Vence hoje';
   return 'A vencer';
 }
@@ -78,6 +79,7 @@ export function computeWealthSummary(
     positiveWealth: snapshot.positiveWealth,
     adjustedNetWorth: snapshot.adjustedNetWorth,
     freeToSpend: snapshot.freeToSpend,
+    committedCash: snapshot.committedCash,
     reservedAssets: snapshot.reservedAssets,
     cardOpenDebt: snapshot.cardOpenDebt,
     cardAvailableLimit: snapshot.cardAvailableLimit,

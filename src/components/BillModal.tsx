@@ -4,6 +4,7 @@ import type {
   BankAccount,
   BillKind,
   PayableBill,
+  PaymentMethod,
   TransactionCategory,
 } from '../domain/models.ts';
 import { CATEGORIES_BY_TYPE } from '../data/institutions.ts';
@@ -30,9 +31,18 @@ interface BillModalProps {
     category: TransactionCategory;
     kind: BillKind;
     accountId?: string;
+    paymentMethod?: PaymentMethod;
     notes?: string;
   }) => void;
 }
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  pix: 'Pix',
+  debit: 'Débito',
+  boleto: 'Boleto',
+  card: 'Cartão',
+  transfer: 'Transferência',
+};
 
 export function BillModal({ accounts, initialBill, onClose, onSave }: BillModalProps) {
   const [description, setDescription] = useState(initialBill?.description ?? '');
@@ -45,6 +55,7 @@ export function BillModal({ accounts, initialBill, onClose, onSave }: BillModalP
   );
   const [kind, setKind] = useState<BillKind>(initialBill?.kind ?? 'bill');
   const [accountId, setAccountId] = useState(initialBill?.accountId ?? '');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | ''>(initialBill?.paymentMethod ?? '');
   const [notes, setNotes] = useState(initialBill?.notes ?? '');
   const [error, setError] = useState('');
 
@@ -75,6 +86,7 @@ export function BillModal({ accounts, initialBill, onClose, onSave }: BillModalP
       category,
       kind,
       accountId: accountId || undefined,
+      paymentMethod: paymentMethod || undefined,
       notes: notes.trim() || undefined,
     });
   };
@@ -195,6 +207,25 @@ export function BillModal({ accounts, initialBill, onClose, onSave }: BillModalP
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.nickname}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="bill-method" className="block text-[12.5px] text-[#9BB0A9] mb-1.5">
+              Forma de pagamento
+            </label>
+            <select
+              id="bill-method"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod | '')}
+              className="w-full rounded-xl bg-[#101413] border border-[#24302C] px-3.5 py-2.5 text-[13.5px] text-[#F2F7F5] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50"
+            >
+              <option value="">Não informada</option>
+              {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => (
+                <option key={method} value={method}>
+                  {PAYMENT_METHOD_LABELS[method]}
                 </option>
               ))}
             </select>

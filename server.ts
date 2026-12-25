@@ -90,21 +90,46 @@ function serializeProviderDate(value: unknown): string | null {
   return null;
 }
 
+function serializeFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return null;
+}
+
 function serializeCreditData(creditData: {
   creditLimit?: number | null;
   availableCreditLimit?: number | null;
   balanceCloseDate?: unknown;
   balanceDueDate?: unknown;
   brand?: string | null;
+  disaggregatedCreditLimits?: Array<{
+    creditLineLimitType?: string | null;
+    limitAmount?: number | null;
+    customizedLimitAmount?: number | null;
+    availableAmount?: number | null;
+    usedAmount?: number | null;
+  }> | null;
 } | null | undefined) {
   if (!creditData) return null;
+  const disaggregated = Array.isArray(creditData.disaggregatedCreditLimits)
+    ? creditData.disaggregatedCreditLimits.slice(0, 12).map((line) => ({
+        creditLineLimitType:
+          typeof line.creditLineLimitType === 'string' ? line.creditLineLimitType.slice(0, 60) : null,
+        limitAmount: serializeFiniteNumber(line.limitAmount),
+        customizedLimitAmount: serializeFiniteNumber(line.customizedLimitAmount),
+        availableAmount: serializeFiniteNumber(line.availableAmount),
+        usedAmount: serializeFiniteNumber(line.usedAmount),
+      }))
+    : [];
   return {
-    creditLimit: typeof creditData.creditLimit === 'number' ? creditData.creditLimit : null,
-    availableCreditLimit:
-      typeof creditData.availableCreditLimit === 'number' ? creditData.availableCreditLimit : null,
+    creditLimit: serializeFiniteNumber(creditData.creditLimit),
+    availableCreditLimit: serializeFiniteNumber(creditData.availableCreditLimit),
     balanceCloseDate: serializeProviderDate(creditData.balanceCloseDate),
     balanceDueDate: serializeProviderDate(creditData.balanceDueDate),
     brand: typeof creditData.brand === 'string' ? creditData.brand.slice(0, 40) : null,
+    ...(disaggregated.length > 0 ? { disaggregatedCreditLimits: disaggregated } : {}),
   };
 }
 
@@ -323,6 +348,15 @@ async function startServer() {
 
     const institutionId =
       typeof req.body?.institutionId === 'string' ? req.body.institutionId.trim() : '';
+    const reconnectItemId = typeof req.body?.itemId === 'string' ? req.body.itemId.trim() : '';
+
+    if (reconnectItemId && !SAFE_ID_PATTERN.test(reconnectItemId)) {
+      res.status(400).json({
+        code: 'INVALID_ITEM_ID',
+        message: 'Identificador de conexão inválido para reconectar.',
+      });
+      return;
+    }
 
     if (institutionId && !SAFE_INSTITUTION_PATTERN.test(institutionId)) {
       recordSecurityEvent({
@@ -347,7 +381,7 @@ async function startServer() {
 
     try {
       const pluggy = createPluggyClient(config);
-      const connectToken = await pluggy.createConnectToken(undefined, {
+      const connectToken = await pluggy.createConnectToken(reconnectItemId || undefined, {
         clientUserId: verifiedOwnerId,
         avoidDuplicates: false,
         ...(oauthRedirectUri ? { oauthRedirectUri } : {}),
@@ -376,6 +410,7 @@ async function startServer() {
         connectToken: connectToken.accessToken,
         provider: config.provider,
         institutionId: institutionId || null,
+        itemId: reconnectItemId || null,
         issuedAt: new Date().toISOString(),
       });
     } catch {
@@ -532,16 +567,39 @@ async function startServer() {
 
       try {
         const pluggy = createPluggyClient(config);
-        const payload = await pluggy.fetchTransactionsCursor(accountId, {
-          ...(from ? { dateFrom: from } : {}),
-          ...(to ? { dateTo: to } : {}),
-        });
+        const collected: Array<{
+          id: string;
+          accountId: string;
+          description?: string | null;
+          amount?: number | null;
+          date: Date | string;
+          type?: string | null;
+          category?: string | null;
+          creditCardMetadata?: { totalInstallments?: number | null; installmentNumber?: number | null } | null;
+        }> = [];
+        let after: string | undefined;
+        for (let page = 0; page < 8; page += 1) {
+          const payload = await pluggy.fetchTransactionsCursor(accountId, {
+            ...(from ? { dateFrom: from } : {}),
+            ...(to ? { dateTo: to } : {}),
+            ...(after ? { after } : {}),
+          });
+          collected.push(...(payload.results ?? []));
+          const next = typeof payload.next === 'string' ? payload.next : '';
+          if (!next || collected.length >= 400) break;
+          try {
+            const parsed = new URL(next, 'https://api.pluggy.ai');
+            after = parsed.searchParams.get('after') ?? next;
+          } catch {
+            after = next;
+          }
+        }
 
         res.json({
           itemId,
           accountId,
           fetchedAt: new Date().toISOString(),
-          transactions: (payload.results ?? []).map((tx) => ({
+          transactions: collected.slice(0, 400).map((tx) => ({
             externalTransactionId: tx.id,
             externalAccountId: tx.accountId,
             description: tx.description ?? 'Movimentação bancária',

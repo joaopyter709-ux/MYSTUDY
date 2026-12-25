@@ -26,6 +26,9 @@ import type {
   TransactionType,
 } from '../domain/models.ts';
 import { CreditCardsPanel } from './CreditCardsPanel.tsx';
+import { InsightsPanel } from './InsightsPanel.tsx';
+import { DateFieldBR } from './DateFieldBR.tsx';
+import { buildCashflowSummary, type CashflowPeriod } from '../utils/periodAnalytics.ts';
 import { getInstitutionById } from '../data/institutions.ts';
 import { computeNetWorthSummary } from '../data/mockRepository.ts';
 import { buildDonutSlices } from '../utils/donut.ts';
@@ -64,7 +67,6 @@ interface OverviewViewProps {
   onQuickUpdateBalance: (account: BankAccount) => void;
   onAddCard: () => void;
   onAddCardPurchase: () => void;
-  onPayStatement: (card: CreditCard) => void;
   onEditCard: (card: CreditCard) => void;
 }
 
@@ -132,10 +134,12 @@ export function OverviewView({
   onQuickUpdateBalance,
   onAddCard,
   onAddCardPurchase,
-  onPayStatement,
   onEditCard,
 }: OverviewViewProps) {
   const [chartMode, setChartMode] = useState<'cashflow' | 'networth'>('cashflow');
+  const [cashflowPeriod, setCashflowPeriod] = useState<CashflowPeriod>('month');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
   const [donutMode, setDonutMode] = useState<'categories' | 'banks'>('categories');
   const [txFilter, setTxFilter] = useState<'all' | TransactionType>('all');
 
@@ -172,15 +176,13 @@ export function OverviewView({
       ? (netWorthDelta / previousMonth.totalNetWorth) * 100
       : 0;
 
-  const periodIncome = useMemo(
-    () => filteredHistory.reduce((sum, item) => sum + item.income, 0),
-    [filteredHistory]
+  const cashflow = useMemo(
+    () => buildCashflowSummary(transactions, cashflowPeriod, undefined, customFrom, customTo),
+    [transactions, cashflowPeriod, customFrom, customTo]
   );
-  const periodExpense = useMemo(
-    () => filteredHistory.reduce((sum, item) => sum + item.expense, 0),
-    [filteredHistory]
-  );
-  const periodNet = periodIncome - periodExpense;
+  const periodIncome = cashflow.totalIncome;
+  const periodExpense = cashflow.totalExpense;
+  const periodNet = cashflow.net;
 
   const accountMap = useMemo(() => {
     const map = new Map<string, BankAccount>();
@@ -281,26 +283,49 @@ export function OverviewView({
           </button>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
-            {([
-              { id: '6m', label: '6 meses' },
-              { id: '12m', label: '12 meses' },
-            ] as const).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onPeriodChange(item.id)}
-                className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
-                  period === item.id || (period === 'year' && item.id === '12m')
-                    ? 'bg-[#202927] text-[#F2F7F5]'
-                    : 'text-[#82948E] hover:text-[#F2F7F5]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-col items-stretch sm:items-end gap-2.5">
+          {chartMode === 'cashflow' ? (
+            <div className="inline-flex flex-wrap items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
+              {([
+                { id: 'day', label: 'Diário' },
+                { id: 'week', label: 'Semanal' },
+                { id: 'month', label: 'Mensal' },
+                { id: 'year', label: 'Anual' },
+                { id: 'custom', label: 'Personalizado' },
+              ] as const).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCashflowPeriod(item.id)}
+                  className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                    cashflowPeriod === item.id ? 'bg-[#202927] text-[#F2F7F5]' : 'text-[#82948E] hover:text-[#F2F7F5]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="inline-flex items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
+              {([
+                { id: '6m', label: '6 meses' },
+                { id: '12m', label: '12 meses' },
+              ] as const).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onPeriodChange(item.id)}
+                  className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                    period === item.id || (period === 'year' && item.id === '12m')
+                      ? 'bg-[#202927] text-[#F2F7F5]'
+                      : 'text-[#82948E] hover:text-[#F2F7F5]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             type="button"
@@ -326,14 +351,14 @@ export function OverviewView({
           <p className="text-[11.5px] text-[#9AADA6] mt-1">Positivo menos dívidas e compromissos</p>
         </button>
         <button type="button" onClick={() => onNavigate('wealth')} className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] cursor-pointer">
-          <p className="text-[12px] text-[#9AADA6]">Dinheiro livre para gastar</p>
+          <p className="text-[12px] text-[#9AADA6]">Dinheiro disponível para gastar</p>
           <p className="text-[20px] sm:text-[22px] font-bold text-[#22B8CF] tabular-nums mt-1">{formatBRL(wealth.freeToSpend, hideBalances)}</p>
-          <p className="text-[11.5px] text-[#9AADA6] mt-1">Após contas e faturas próximas</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Caixa livre depois do dinheiro comprometido</p>
         </button>
         <button type="button" onClick={() => onNavigate('wealth')} className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] cursor-pointer">
-          <p className="text-[12px] text-[#9AADA6]">Dívidas e faturas pendentes</p>
-          <p className="text-[20px] sm:text-[22px] font-bold text-[#E67C7C] tabular-nums mt-1">{formatBRL(wealth.snapshot.pendingCommitments, hideBalances)}</p>
-          <p className="text-[11.5px] text-[#9AADA6] mt-1">Cartão, parcelas, empréstimos e contas</p>
+          <p className="text-[12px] text-[#9AADA6]">Dinheiro comprometido</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#F5C451] tabular-nums mt-1">{formatBRL(wealth.committedCash, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Faturas, contas e obrigações próximas</p>
         </button>
       </section>
 
@@ -353,7 +378,30 @@ export function OverviewView({
           <p className="text-[18px] font-semibold text-[#22B8CF] tabular-nums mt-1">{formatBRL(wealth.cardAvailableLimit, hideBalances)}</p>
           <p className="text-[11.5px] text-[#9AADA6] mt-1">Não entra no dinheiro livre para gastar</p>
         </div>
+        <div className="rounded-2xl bg-[#141918] border border-[#202826] p-4">
+          <p className="text-[12px] text-[#9AADA6]">Faturas pendentes</p>
+          <p className="text-[18px] font-semibold text-[#E67C7C] tabular-nums mt-1">{formatBRL(wealth.snapshot.currentCardStatements, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Valor a pagar nas faturas atuais</p>
+        </div>
+        <div className="rounded-2xl bg-[#141918] border border-[#202826] p-4">
+          <p className="text-[12px] text-[#9AADA6]">Parcelas futuras</p>
+          <p className="text-[18px] font-semibold text-[#F2F7F5] tabular-nums mt-1">{formatBRL(wealth.snapshot.futureCardInstallments, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Compromissos de cartão depois da fatura atual</p>
+        </div>
+        <div className="rounded-2xl bg-[#141918] border border-[#202826] p-4">
+          <p className="text-[12px] text-[#9AADA6]">Dívidas e faturas pendentes</p>
+          <p className="text-[18px] font-semibold text-[#E67C7C] tabular-nums mt-1">{formatBRL(wealth.snapshot.pendingCommitments, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Saldo total de dívidas, inclusive parcelas futuras</p>
+        </div>
       </section>
+
+      <InsightsPanel
+        transactions={transactions}
+        hideBalances={hideBalances}
+        period={cashflowPeriod}
+        customFrom={customFrom}
+        customTo={customTo}
+      />
 
       <CreditCardsPanel
         cards={creditCards}
@@ -365,9 +413,9 @@ export function OverviewView({
         currentCardStatements={wealth.snapshot.currentCardStatements}
         futureCardInstallments={wealth.snapshot.futureCardInstallments}
         unpaidInstallmentPurchases={wealth.snapshot.unpaidInstallmentPurchases}
+        bills={bills}
         onAddCard={onAddCard}
         onAddPurchase={onAddCardPurchase}
-        onPayStatement={onPayStatement}
         onEditCard={onEditCard}
       />
 
@@ -399,9 +447,11 @@ export function OverviewView({
                 </h2>
                 {chartMode === 'cashflow' ? (
                   <span className="text-[12.5px] text-[#B4C5BF] font-medium tabular-nums">
-                    Receitas {formatBRL(periodIncome, hideBalances)}
+                    Total recebido {formatBRL(periodIncome, hideBalances)}
                     <span aria-hidden="true"> · </span>
-                    Despesas {formatBRL(periodExpense, hideBalances)}
+                    Total gasto {formatBRL(periodExpense, hideBalances)}
+                    <span aria-hidden="true"> · </span>
+                    Saldo líquido {formatBRL(periodNet, hideBalances)}
                   </span>
                 ) : (
                   <span className="text-[12.5px] text-[#16C784] font-medium tabular-nums">
@@ -438,10 +488,28 @@ export function OverviewView({
             )}
           </div>
 
+          {chartMode === 'cashflow' && cashflowPeriod === 'custom' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 max-w-xl">
+              <DateFieldBR id="cashflow-from" value={customFrom} onChange={setCustomFrom} />
+              <DateFieldBR id="cashflow-to" value={customTo} onChange={setCustomTo} />
+            </div>
+          )}
+
+          {chartMode === 'cashflow' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4">
+              <p className="text-[12px] text-[#9AADA6]">
+                Semana vs. anterior: despesas {formatBRL(cashflow.weekOverWeek.expenseDelta, hideBalances)} ({formatPercent(cashflow.weekOverWeek.expenseDeltaPct)})
+              </p>
+              <p className="text-[12px] text-[#9AADA6]">
+                Mês vs. anterior: despesas {formatBRL(cashflow.monthOverMonth.expenseDelta, hideBalances)} ({formatPercent(cashflow.monthOverMonth.expenseDeltaPct)})
+              </p>
+            </div>
+          )}
+
           <div className="w-full h-[250px] sm:h-[285px] min-h-[240px]">
             <ResponsiveContainer width="100%" height="100%">
               {chartMode === 'cashflow' ? (
-                <AreaChart data={filteredHistory} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
+                <AreaChart data={cashflow.series} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
                   <defs>
                     <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#16C784" stopOpacity={0.42} />
@@ -473,7 +541,7 @@ export function OverviewView({
                       if (!active || !payload?.length) return null;
                       return (
                         <div className="rounded-xl bg-[#0F1413] border border-[#273530] px-3.5 py-2.5 shadow-xl text-[12.5px]">
-                          <p className="font-semibold text-[#F2F7F5] mb-1.5">{label} de 2026</p>
+                          <p className="font-semibold text-[#F2F7F5] mb-1.5">{label}</p>
                           {payload.map((entry) => (
                             <div
                               key={String(entry.dataKey)}

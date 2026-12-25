@@ -228,7 +228,7 @@ export async function loadUserFinanceDataset(user: User): Promise<{
 
   try {
     const snap = await getDocs(
-      query(collection(db, txPath), where('ownerId', '==', uid), limit(200))
+      query(collection(db, txPath), where('ownerId', '==', uid), limit(500))
     );
     transactions = snap.docs
       .map((d) => {
@@ -303,6 +303,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
           status: data.status === 'paid' ? 'paid' : 'pending',
           ...(typeof data.accountId === 'string' ? { accountId: data.accountId } : {}),
           ...(typeof data.cardId === 'string' ? { cardId: data.cardId } : {}),
+          ...(data.paymentMethod === 'pix' ||
+          data.paymentMethod === 'debit' ||
+          data.paymentMethod === 'boleto' ||
+          data.paymentMethod === 'card' ||
+          data.paymentMethod === 'transfer'
+            ? { paymentMethod: data.paymentMethod }
+            : {}),
           ...(typeof data.paidAt === 'string' ? { paidAt: data.paidAt } : {}),
           ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
           createdAt:
@@ -333,6 +340,12 @@ export async function loadUserFinanceDataset(user: User): Promise<{
         dueDay: Number(data.dueDay ?? 17),
         ...(typeof data.paymentAccountId === 'string' ? { paymentAccountId: data.paymentAccountId } : {}),
         ...(typeof data.syncedUsedAmount === 'number' ? { syncedUsedAmount: data.syncedUsedAmount } : {}),
+        ...(typeof data.syncedAvailableLimit === 'number'
+          ? { syncedAvailableLimit: data.syncedAvailableLimit }
+          : {}),
+        ...(typeof data.syncedDueDate === 'string' ? { syncedDueDate: data.syncedDueDate } : {}),
+        ...(typeof data.syncedCloseDate === 'string' ? { syncedCloseDate: data.syncedCloseDate } : {}),
+        ...(typeof data.syncedBillAmount === 'number' ? { syncedBillAmount: data.syncedBillAmount } : {}),
         syncSource:
           data.syncSource === 'open_finance' || data.syncSource === 'statement_import'
             ? data.syncSource
@@ -345,7 +358,7 @@ export async function loadUserFinanceDataset(user: User): Promise<{
 
   cardPurchases = await loadOptionalCollection(async () => {
     const snap = await getDocs(
-      query(collection(db, purchasesPath), where('ownerId', '==', uid), limit(200))
+      query(collection(db, purchasesPath), where('ownerId', '==', uid), limit(500))
     );
     return snap.docs.map((d) => {
       const data = d.data();
@@ -705,6 +718,8 @@ function billPayload(uid: string, bill: PayableBill, forUpdate: boolean): Record
   else if (forUpdate) payload.accountId = deleteField();
   if (bill.cardId) payload.cardId = assertValidId(bill.cardId);
   else if (forUpdate) payload.cardId = deleteField();
+  if (bill.paymentMethod) payload.paymentMethod = bill.paymentMethod;
+  else if (forUpdate) payload.paymentMethod = deleteField();
   if (bill.paidAt) payload.paidAt = safeIsoDate(bill.paidAt);
   else if (forUpdate) payload.paidAt = deleteField();
   if (bill.notes?.trim()) payload.notes = clip(bill.notes, 280);
@@ -822,6 +837,7 @@ export async function saveOpenFinanceConnectionDoc(
       if (conn.consentExpiresAt) {
         updatePayload.consentExpiresAt = safeIsoTimestamp(conn.consentExpiresAt);
       }
+      if (conn.status && conn.status !== 'not_connected') updatePayload.status = conn.status;
       await updateDoc(connRef, updatePayload);
     }
   } catch (error) {
@@ -1016,6 +1032,16 @@ export async function createCreditCardDoc(uid: string, card: CreditCard): Promis
   if (typeof card.syncedUsedAmount === 'number') {
     payload.syncedUsedAmount = safeNumber(Math.max(0, card.syncedUsedAmount), 0);
   }
+  if (typeof card.syncedAvailableLimit === 'number') {
+    payload.syncedAvailableLimit = safeNumber(Math.max(0, card.syncedAvailableLimit), 0);
+  }
+  if (card.syncedDueDate && ISO_DATE_PATTERN.test(card.syncedDueDate)) payload.syncedDueDate = card.syncedDueDate;
+  if (card.syncedCloseDate && ISO_DATE_PATTERN.test(card.syncedCloseDate)) {
+    payload.syncedCloseDate = card.syncedCloseDate;
+  }
+  if (typeof card.syncedBillAmount === 'number') {
+    payload.syncedBillAmount = safeNumber(Math.max(0, card.syncedBillAmount), 0);
+  }
   if (card.notes?.trim()) payload.notes = clip(card.notes, 280);
   try {
     await setDoc(doc(db, 'users', safeUid, 'creditCards', safeId), payload);
@@ -1042,6 +1068,19 @@ export async function updateCreditCardDoc(uid: string, card: CreditCard): Promis
   else payload.paymentAccountId = deleteField();
   if (typeof card.syncedUsedAmount === 'number') {
     payload.syncedUsedAmount = safeNumber(Math.max(0, card.syncedUsedAmount), 0);
+  }
+  if (typeof card.syncedAvailableLimit === 'number') {
+    payload.syncedAvailableLimit = safeNumber(Math.max(0, card.syncedAvailableLimit), 0);
+  }
+  if (card.syncedDueDate && ISO_DATE_PATTERN.test(card.syncedDueDate)) payload.syncedDueDate = card.syncedDueDate;
+  else if (card.syncSource === 'open_finance') payload.syncedDueDate = deleteField();
+  if (card.syncedCloseDate && ISO_DATE_PATTERN.test(card.syncedCloseDate)) {
+    payload.syncedCloseDate = card.syncedCloseDate;
+  } else if (card.syncSource === 'open_finance') {
+    payload.syncedCloseDate = deleteField();
+  }
+  if (typeof card.syncedBillAmount === 'number') {
+    payload.syncedBillAmount = safeNumber(Math.max(0, card.syncedBillAmount), 0);
   }
   if (card.notes?.trim()) payload.notes = clip(card.notes, 280);
   else payload.notes = deleteField();

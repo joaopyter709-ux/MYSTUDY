@@ -19,10 +19,8 @@ import type {
 import {
   applyBillPayment,
   applyCardPurchase,
-  applyStatementPayment,
   applyTransfer,
   booksFromDataset,
-  computeCardSummary,
 } from './utils/financeEngine.ts';
 import {
   buildInitialMockDataset,
@@ -36,6 +34,7 @@ import {
   preserveAccountAppearance,
   preserveCreditCardAppearance,
 } from './lib/signedInDataset.ts';
+import { recategorizeOpenFinanceTransactions } from './utils/categorize.ts';
 import { useFirebaseAuth } from './lib/firebaseAuthContext.tsx';
 import {
   createBankAccountDoc,
@@ -49,7 +48,6 @@ import {
   deleteBillDoc,
   deleteGoalDoc,
   deleteTransactionDoc,
-  updateCardInstallmentDoc,
   updateCreditCardDoc,
   loadOpenFinanceConnections,
   loadUserFinanceDataset,
@@ -84,7 +82,6 @@ import { BillModal } from './components/BillModal.tsx';
 import { WealthView } from './components/WealthView.tsx';
 import { CreditCardModal } from './components/CreditCardModal.tsx';
 import { CardPurchaseModal } from './components/CardPurchaseModal.tsx';
-import { PayStatementModal } from './components/PayStatementModal.tsx';
 
 const PAGE_TITLES: Record<NavigationTab, string> = {
   overview: 'Visão Geral',
@@ -143,7 +140,6 @@ export default function App() {
     editing: CreditCard | null;
   }>({ open: false, editing: null });
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
-  const [payStatementCard, setPayStatementCard] = useState<CreditCard | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [inactivityMinutes, setInactivityMinutes] = useState<number>(15);
@@ -208,6 +204,9 @@ export default function App() {
         const txMap = new Map(safePrev.transactions.map((t) => [t.id, t]));
         for (const tx of syncedTransactions) {
           if (!txMap.has(tx.id)) txMap.set(tx.id, tx);
+        }
+        for (const [id, tx] of txMap) {
+          txMap.set(id, recategorizeOpenFinanceTransactions([tx])[0] ?? tx);
         }
 
         const purchaseMap = new Map((safePrev.cardPurchases ?? []).map((item) => [item.id, item]));
@@ -780,6 +779,7 @@ export default function App() {
     category: TransactionCategory;
     kind: BillKind;
     accountId?: string;
+    paymentMethod?: import('./domain/models.ts').PaymentMethod;
     notes?: string;
   }) => {
     const now = new Date().toISOString();
@@ -795,6 +795,7 @@ export default function App() {
           category: payload.category,
           kind: payload.kind,
           accountId: payload.accountId,
+          paymentMethod: payload.paymentMethod,
           notes: payload.notes,
         };
         setDataset((prev) => ({
@@ -818,6 +819,7 @@ export default function App() {
         kind: payload.kind,
         status: 'pending',
         accountId: payload.accountId,
+        paymentMethod: payload.paymentMethod,
         notes: payload.notes,
         createdAt: now,
       };
@@ -935,47 +937,6 @@ export default function App() {
       showToast('Compra no cartão registrada.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Não foi possível registrar a compra.');
-    }
-  };
-
-  const handlePayStatement = (accountId: string) => {
-    if (!payStatementCard) return;
-    try {
-      const next = applyStatementPayment(booksFromDataset(dataset), {
-        cardId: payStatementCard.id,
-        accountId,
-        createId,
-      });
-      setDataset((prev) => ({
-        ...prev,
-        accounts: next.accounts,
-        transactions: next.transactions,
-        cardInstallments: next.cardInstallments,
-        creditCards: next.creditCards,
-        bills: next.bills,
-      }));
-      if (user?.uid) {
-        const acc = next.accounts.find((item) => item.id === accountId);
-        if (acc) void updateAccountBalanceDoc(user.uid, acc.id, acc.balance, acc.lastUpdatedAt).catch(() => {});
-        const tx = next.transactions[0];
-        if (tx) void createTransactionDoc(user.uid, tx).catch(() => {});
-        for (const installment of next.cardInstallments) {
-          const previous = (dataset.cardInstallments ?? []).find((item) => item.id === installment.id);
-          if (previous && previous.status !== installment.status) {
-            void updateCardInstallmentDoc(user.uid, installment).catch(() => {});
-          }
-        }
-        const card = next.creditCards.find((item) => item.id === payStatementCard.id);
-        if (card) void updateCreditCardDoc(user.uid, card).catch(() => {});
-        for (const bill of next.bills) {
-          const previous = dataset.bills.find((item) => item.id === bill.id);
-          if (previous && previous.status !== bill.status) void updateBillDoc(user.uid, bill).catch(() => {});
-        }
-      }
-      setPayStatementCard(null);
-      showToast('Fatura paga e indicadores atualizados.');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Não foi possível pagar a fatura.');
     }
   };
 
@@ -1207,7 +1168,6 @@ export default function App() {
               onQuickUpdateBalance={(account) => setBalanceModalAccount(account)}
               onAddCard={() => setCardModalState({ open: true, editing: null })}
               onAddCardPurchase={() => setPurchaseModalOpen(true)}
-              onPayStatement={(card) => setPayStatementCard(card)}
               onEditCard={(card) => setCardModalState({ open: true, editing: card })}
             />
           )}
@@ -1267,7 +1227,6 @@ export default function App() {
               onDeleteBill={handleDeleteBill}
               onAddCard={() => setCardModalState({ open: true, editing: null })}
               onAddCardPurchase={() => setPurchaseModalOpen(true)}
-              onPayStatement={(card) => setPayStatementCard(card)}
               onEditCard={(card) => setCardModalState({ open: true, editing: card })}
             />
           )}
@@ -1361,20 +1320,6 @@ export default function App() {
           cards={dataset.creditCards ?? []}
           onClose={() => setPurchaseModalOpen(false)}
           onSave={handleSaveCardPurchase}
-        />
-      )}
-
-      {payStatementCard && (
-        <PayStatementModal
-          card={payStatementCard}
-          accounts={dataset.accounts}
-          amount={
-            computeCardSummary(payStatementCard, dataset.cardPurchases ?? [], dataset.cardInstallments ?? []).openStatements[0]?.amount
-            ?? computeCardSummary(payStatementCard, dataset.cardPurchases ?? [], dataset.cardInstallments ?? []).currentStatement
-          }
-          hideBalances={dataset.preferences.hideBalances}
-          onClose={() => setPayStatementCard(null)}
-          onConfirm={handlePayStatement}
         />
       )}
 

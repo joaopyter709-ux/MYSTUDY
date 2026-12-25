@@ -11,6 +11,7 @@ import type {
   UserPreferences,
 } from '../domain/models.ts';
 import { buildInitialMockDataset } from '../data/mockRepository.ts';
+import { recategorizeOpenFinanceTransactions } from '../utils/categorize.ts';
 
 export const DEMO_OWNER_ID = 'owner_personal_demo';
 export const SIGNED_IN_SCHEMA_VERSION = 2;
@@ -148,9 +149,30 @@ export function preserveCreditCardAppearance(
       ? { customInstitutionName: existing.customInstitutionName ?? incoming.customInstitutionName }
       : {}),
     creditLimit: incoming.creditLimit > 0 ? incoming.creditLimit : existing.creditLimit,
-    closingDay: incoming.closingDay || existing.closingDay,
-    dueDay: incoming.dueDay || existing.dueDay,
+    closingDay: incoming.syncedCloseDate ? incoming.closingDay : incoming.closingDay || existing.closingDay,
+    dueDay: incoming.syncedDueDate ? incoming.dueDay : incoming.dueDay || existing.dueDay,
     paymentAccountId: existing.paymentAccountId ?? incoming.paymentAccountId,
+    ...(typeof incoming.syncedAvailableLimit === 'number'
+      ? { syncedAvailableLimit: incoming.syncedAvailableLimit }
+      : typeof existing.syncedAvailableLimit === 'number'
+        ? { syncedAvailableLimit: existing.syncedAvailableLimit }
+        : {}),
+    ...(incoming.syncedDueDate || existing.syncedDueDate
+      ? { syncedDueDate: incoming.syncedDueDate ?? existing.syncedDueDate }
+      : {}),
+    ...(incoming.syncedCloseDate || existing.syncedCloseDate
+      ? { syncedCloseDate: incoming.syncedCloseDate ?? existing.syncedCloseDate }
+      : {}),
+    ...(typeof incoming.syncedBillAmount === 'number'
+      ? { syncedBillAmount: incoming.syncedBillAmount }
+      : typeof existing.syncedBillAmount === 'number'
+        ? { syncedBillAmount: existing.syncedBillAmount }
+        : {}),
+    ...(typeof incoming.syncedUsedAmount === 'number'
+      ? { syncedUsedAmount: incoming.syncedUsedAmount }
+      : typeof existing.syncedUsedAmount === 'number'
+        ? { syncedUsedAmount: existing.syncedUsedAmount }
+        : {}),
     ...(existing.notes || incoming.notes ? { notes: existing.notes ?? incoming.notes } : {}),
   };
 }
@@ -176,7 +198,7 @@ export function assembleSignedInDataset(bundle: SignedInCollectionBundle): {
   const dataset = promoteLegacyOpenFinanceCreditAccounts({
     ownerId: bundle.ownerId,
     accounts: bundle.accounts,
-    transactions: bundle.transactions,
+    transactions: recategorizeOpenFinanceTransactions(bundle.transactions),
     savingsGoals: bundle.savingsGoals,
     bills: bundle.bills,
     creditCards: bundle.creditCards,

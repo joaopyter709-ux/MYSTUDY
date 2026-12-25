@@ -101,6 +101,8 @@ export interface CardSummary {
   futureInstallments: number;
   unpaidInstallmentPurchases: number;
   openDebt: number;
+  dueDate: string;
+  closeDate: string | null;
   openStatements: CardStatementGroup[];
   paidStatements: CardStatementGroup[];
 }
@@ -129,6 +131,7 @@ export interface FinanceSnapshot {
   reservedForBills: number;
   adjustedNetWorth: number;
   freeToSpend: number;
+  committedCash: number;
   pendingBillCount: number;
   overdueBillCount: number;
   cards: CardSummary[];
@@ -233,26 +236,69 @@ export function computeCardSummary(
         return sum + remaining;
       }, 0)
   );
-  const openDebt = roundMoney(syncedUsed > 0 ? Math.max(installmentDebt, syncedUsed) : installmentDebt);
+  const bankUsed = card.syncSource === 'open_finance' ? syncedUsed : 0;
+  const openDebt = roundMoney(
+    card.syncSource === 'open_finance' && bankUsed > 0
+      ? bankUsed
+      : syncedUsed > 0
+        ? Math.max(installmentDebt, syncedUsed)
+        : installmentDebt
+  );
   const creditLimit = Math.max(0, roundMoney(card.creditLimit));
+  const bankAvailable =
+    card.syncSource === 'open_finance' &&
+    typeof card.syncedAvailableLimit === 'number' &&
+    Number.isFinite(card.syncedAvailableLimit)
+      ? roundMoney(Math.max(0, card.syncedAvailableLimit))
+      : null;
+  const availableLimit =
+    bankAvailable !== null
+      ? bankAvailable
+      : roundMoney(Math.max(0, creditLimit - (card.syncSource === 'open_finance' ? bankUsed || openDebt : openDebt)));
+  const billAmount =
+    card.syncSource === 'open_finance' &&
+    typeof card.syncedBillAmount === 'number' &&
+    Number.isFinite(card.syncedBillAmount) &&
+    card.syncedBillAmount > 0
+      ? roundMoney(card.syncedBillAmount)
+      : null;
   return {
     cardId: card.id,
     nickname: card.nickname,
     creditLimit,
-    availableLimit: roundMoney(Math.max(0, creditLimit - openDebt)),
+    availableLimit,
     totalSpending: roundMoney(
       Math.max(
         cardPurchases.reduce((sum, purchase) => sum + purchase.amount, 0),
         syncedUsed
       )
     ),
-    currentStatement,
+    currentStatement: billAmount ?? currentStatement,
     futureInstallments,
     unpaidInstallmentPurchases,
     openDebt,
+    dueDate: resolveCardDueDate(card, today),
+    closeDate: resolveCardCloseDate(card, today),
     openStatements: groupStatements(card, cardInstallments, 'pending'),
     paidStatements: groupStatements(card, cardInstallments, 'paid'),
   };
+}
+
+function isIsoDate(value: string | undefined): value is string {
+  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+}
+
+export function resolveCardDueDate(card: CreditCard, today = todayISODate()): string {
+  if (isIsoDate(card.syncedDueDate)) return card.syncedDueDate;
+  const cycleMonth = currentStatementMonth(today, card.closingDay);
+  return dueDateForStatement(cycleMonth, card.closingDay, card.dueDay);
+}
+
+export function resolveCardCloseDate(card: CreditCard, today = todayISODate()): string | null {
+  if (isIsoDate(card.syncedCloseDate)) return card.syncedCloseDate;
+  if (!Number.isFinite(card.closingDay)) return null;
+  const cycleMonth = currentStatementMonth(today, card.closingDay);
+  return isoDateWithDay(cycleMonth, card.closingDay);
 }
 
 export function computeFinanceSnapshot(
@@ -322,6 +368,7 @@ export function computeFinanceSnapshot(
     reservedForBills,
     adjustedNetWorth: roundMoney(positiveWealth - pendingCommitments),
     freeToSpend: roundMoney(positiveWealth - upcomingObligations),
+    committedCash: upcomingObligations,
     pendingBillCount: pendingBills(books.bills).length + cards.filter((card) => card.openDebt > 0).length,
     overdueBillCount: pendingBills(books.bills).filter((bill) => bill.dueDate < today).length,
     cards,

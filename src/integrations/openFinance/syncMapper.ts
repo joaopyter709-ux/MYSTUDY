@@ -10,6 +10,7 @@ import type {
 } from '../../domain/models.ts';
 import type { AuthorizedAccountSnapshot, AuthorizedTransactionSnapshot } from './types.ts';
 import { clampDay, dueDateForStatement, firstStatementMonth } from '../../utils/financeEngine.ts';
+import { suggestTransactionCategory } from '../../utils/categorize.ts';
 
 function toSafeFirestoreId(prefix: string, raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
@@ -71,7 +72,13 @@ export function isPluggyCreditAccount(type: string, subtype: string | null): boo
   return t.includes('CREDIT') || s.includes('CREDIT');
 }
 
-function mapPluggyCategory(rawCategory: string | null, isIncome: boolean): TransactionCategory {
+function mapPluggyCategory(
+  rawCategory: string | null,
+  isIncome: boolean,
+  description = ''
+): TransactionCategory {
+  const suggested = suggestTransactionCategory(description, rawCategory, isIncome);
+  if (suggested !== 'Outros') return suggested;
   const c = (rawCategory ?? '').toLowerCase();
   if (isIncome) {
     if (c.includes('salary') || c.includes('salário')) return 'Salário';
@@ -127,21 +134,89 @@ function dayFromIsoDate(value: string | null | undefined, fallback: number): num
   return clampDay(Number(raw.slice(8, 10)));
 }
 
+function isoDateOrUndefined(value: string | null | undefined): string | undefined {
+  const raw = (value ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined;
+}
+
+function finiteOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return null;
+}
+
+function pickDisaggregatedLimits(creditData: AuthorizedAccountSnapshot['creditData']): {
+  creditLimit: number | null;
+  availableCreditLimit: number | null;
+  usedAmount: number | null;
+} {
+  const lines = creditData?.disaggregatedCreditLimits ?? [];
+  const total =
+    lines.find((line) => (line.creditLineLimitType ?? '').toUpperCase() === 'LIMITE_CREDITO_TOTAL') ??
+    lines[0];
+  if (!total) return { creditLimit: null, availableCreditLimit: null, usedAmount: null };
+  const customized = finiteOrNull(total.customizedLimitAmount);
+  const granted = finiteOrNull(total.limitAmount);
+  return {
+    creditLimit: customized && customized > 0 ? customized : granted && granted > 0 ? granted : null,
+    availableCreditLimit: finiteOrNull(total.availableAmount),
+    usedAmount: finiteOrNull(total.usedAmount),
+  };
+}
+
+export interface ResolvedCreditLimits {
+  creditLimit: number;
+  availableLimit: number | null;
+  usedAmount: number;
+}
+
+export function resolveCreditCardLimits(params: {
+  balance?: number | null;
+  creditLimit?: number | null;
+  availableCreditLimit?: number | null;
+  usedAmount?: number | null;
+  creditData?: AuthorizedAccountSnapshot['creditData'];
+}): ResolvedCreditLimits {
+  const disaggregated = pickDisaggregatedLimits(params.creditData ?? null);
+  const balance = finiteOrNull(params.balance);
+  const usedFromBalance = balance === null ? 0 : Math.abs(balance);
+  const usedFromParam = finiteOrNull(params.usedAmount);
+  let usedAmount = usedFromParam !== null ? Math.abs(usedFromParam) : usedFromBalance;
+  if (usedAmount === 0 && disaggregated.usedAmount && disaggregated.usedAmount > 0) {
+    usedAmount = Math.abs(disaggregated.usedAmount);
+  }
+
+  let creditLimit = finiteOrNull(params.creditLimit ?? params.creditData?.creditLimit);
+  if (creditLimit !== null && creditLimit <= 0) creditLimit = null;
+  if (creditLimit === null && disaggregated.creditLimit) creditLimit = disaggregated.creditLimit;
+
+  let availableLimit = finiteOrNull(params.availableCreditLimit ?? params.creditData?.availableCreditLimit);
+  if (availableLimit === null && disaggregated.availableCreditLimit !== null) {
+    availableLimit = disaggregated.availableCreditLimit;
+  }
+
+  if ((creditLimit === null || creditLimit <= 0) && availableLimit !== null) {
+    creditLimit = Math.max(0, availableLimit) + usedAmount;
+  }
+  if (availableLimit === null && creditLimit !== null && creditLimit > 0) {
+    availableLimit = Math.max(0, creditLimit - usedAmount);
+  }
+
+  return {
+    creditLimit: creditLimit && creditLimit > 0 ? creditLimit : 0,
+    availableLimit: availableLimit === null ? null : Math.max(0, availableLimit),
+    usedAmount: Math.max(0, usedAmount),
+  };
+}
+
 export function resolveCreditLimit(params: {
   creditLimit?: number | null;
   availableCreditLimit?: number | null;
   usedAmount: number;
 }): number {
-  if (typeof params.creditLimit === 'number' && Number.isFinite(params.creditLimit) && params.creditLimit > 0) {
-    return params.creditLimit;
-  }
-  const available =
-    typeof params.availableCreditLimit === 'number' && Number.isFinite(params.availableCreditLimit)
-      ? Math.max(0, params.availableCreditLimit)
-      : 0;
-  const used = Math.max(0, params.usedAmount);
-  if (available > 0 || used > 0) return available + used;
-  return 0;
+  return resolveCreditCardLimits(params).creditLimit;
 }
 
 export function mapPluggyCreditCardToDomain(params: {
@@ -151,8 +226,13 @@ export function mapPluggyCreditCardToDomain(params: {
 }): CreditCard {
   const { ownerId, connectorName, snapshot } = params;
   const detected = detectInstitutionFromName(`${snapshot.name} ${connectorName}`);
-  const used = Number.isFinite(snapshot.balance) ? Math.max(0, Number(snapshot.balance)) : 0;
   const creditData = snapshot.creditData ?? null;
+  const limits = resolveCreditCardLimits({
+    balance: snapshot.balance,
+    creditData,
+  });
+  const syncedDueDate = isoDateOrUndefined(creditData?.balanceDueDate);
+  const syncedCloseDate = isoDateOrUndefined(creditData?.balanceCloseDate);
   return {
     id: toSafeFirestoreId('of', snapshot.externalAccountId),
     ownerId,
@@ -161,14 +241,13 @@ export function mapPluggyCreditCardToDomain(params: {
       ? { customInstitutionName: detected.customInstitutionName }
       : {}),
     nickname: clip(snapshot.name || `${connectorName} Cartão` || 'Cartão Open Finance', 60),
-    creditLimit: resolveCreditLimit({
-      creditLimit: creditData?.creditLimit,
-      availableCreditLimit: creditData?.availableCreditLimit,
-      usedAmount: used,
-    }),
-    closingDay: dayFromIsoDate(creditData?.balanceCloseDate, 10),
-    dueDay: dayFromIsoDate(creditData?.balanceDueDate, 17),
-    syncedUsedAmount: used,
+    creditLimit: limits.creditLimit,
+    closingDay: dayFromIsoDate(syncedCloseDate, 10),
+    dueDay: dayFromIsoDate(syncedDueDate, 17),
+    syncedUsedAmount: limits.usedAmount,
+    ...(limits.availableLimit !== null ? { syncedAvailableLimit: limits.availableLimit } : {}),
+    ...(syncedDueDate ? { syncedDueDate } : {}),
+    ...(syncedCloseDate ? { syncedCloseDate } : {}),
     syncSource: 'open_finance',
     lastUpdatedAt: snapshot.lastUpdatedAt || new Date().toISOString(),
     notes: clip(`Cartão sincronizado via Pluggy (${connectorName}).`, 280),
@@ -201,7 +280,7 @@ export function mapPluggyCreditTransactionToPurchase(params: {
     amount: absAmount,
     installments,
     date: safeDate,
-    category: mapPluggyCategory(snapshot.category, false),
+    category: mapPluggyCategory(snapshot.category, false, snapshot.description),
     createdAt: new Date().toISOString(),
   };
 }
@@ -250,7 +329,7 @@ export function mapPluggyTransactionToDomain(params: {
     ownerId,
     accountId,
     type: isCredit ? 'income' : 'expense',
-    category: mapPluggyCategory(snapshot.category, isCredit),
+    category: mapPluggyCategory(snapshot.category, isCredit, snapshot.description),
     description: clip(snapshot.description || 'Movimentação bancária', 120),
     amount: absAmount,
     date: safeDate,

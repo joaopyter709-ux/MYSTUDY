@@ -46,6 +46,8 @@ export type NavigationTab =
 
 export type BillKind = 'bill' | 'credit_card' | 'debt' | 'expense';
 
+export type PaymentMethod = 'pix' | 'debit' | 'boleto' | 'card' | 'transfer';
+
 export type CardInstallmentStatus = 'pending' | 'paid';
 
 export type BillStatus = 'pending' | 'paid';
@@ -126,6 +128,7 @@ export interface PayableBill {
   status: BillStatus;
   accountId?: string;
   cardId?: string;
+  paymentMethod?: PaymentMethod;
   paidAt?: string; // YYYY-MM-DD
   notes?: string;
   createdAt: string; // ISO 8601
@@ -147,6 +150,14 @@ export interface CreditCard {
   paymentAccountId?: string;
   /** Open Finance used/owed amount when itemized purchases are not available. */
   syncedUsedAmount?: number;
+  /** Open Finance remaining limit reported by the bank. Never recomputed from purchases. */
+  syncedAvailableLimit?: number;
+  /** Exact statement due date from Pluggy creditData or bills (YYYY-MM-DD). */
+  syncedDueDate?: string;
+  /** Exact statement close date from Pluggy creditData or bills (YYYY-MM-DD). */
+  syncedCloseDate?: string;
+  /** Latest open bill amount reported by the bank, when available. */
+  syncedBillAmount?: number;
   syncSource: SyncSource;
   lastUpdatedAt: string;
   notes?: string;
