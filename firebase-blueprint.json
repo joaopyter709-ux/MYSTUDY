@@ -261,6 +261,90 @@
         "updatedAt"
       ]
     },
+    "PayableBill": {
+      "title": "PayableBill",
+      "description": "Upcoming bill, invoice, debt, or expense the owner still needs to pay.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number"
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["bill", "credit_card", "debt", "expense"],
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid"],
+          "maxLength": 12
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paidAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "description",
+        "amount",
+        "dueDate",
+        "category",
+        "kind",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SavingsGoal": {
       "title": "SavingsGoal",
       "description": "Personal savings goal linked to an owned bank account.",

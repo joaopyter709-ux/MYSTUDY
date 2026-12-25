@@ -4,6 +4,7 @@ import {
   LayoutGrid,
   Link2,
   PiggyBank,
+  Scale,
 } from 'lucide-react';
 import type { NavigationTab } from '../domain/models.ts';
 
@@ -17,6 +18,7 @@ const MOBILE_ITEMS: Array<{ id: NavigationTab; label: string; icon: typeof Layou
   { id: 'accounts', label: 'Contas', icon: Landmark },
   { id: 'connections', label: 'Conexões', icon: Link2 },
   { id: 'transactions', label: 'Extrato', icon: ArrowLeftRight },
+  { id: 'wealth', label: 'Patrimônio', icon: Scale },
   { id: 'savings', label: 'Economias', icon: PiggyBank },
 ];
 
@@ -26,11 +28,13 @@ export function MobileNav({ activeTab, onSelectTab }: MobileNavProps) {
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#111514]/95 backdrop-blur-md border-t border-[#1E2523] pb-safe"
       aria-label="Navegação inferior"
     >
-      <div className="grid grid-cols-5 h-[58px] items-center">
+      <div className="grid grid-cols-6 h-[58px] items-center">
         {MOBILE_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive =
-            activeTab === item.id || (item.id === 'savings' && activeTab === 'evolution');
+            activeTab === item.id ||
+            (item.id === 'savings' && activeTab === 'evolution') ||
+            (item.id === 'wealth' && activeTab === 'wealth');
           return (
             <button
               key={item.id}

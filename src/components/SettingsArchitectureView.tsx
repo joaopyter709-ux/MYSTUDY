@@ -92,6 +92,11 @@ const FIRESTORE_RULES_COLLECTIONS = [
     note: 'Metas e reservas isoladas por proprietário.',
   },
   {
+    name: 'users/{userId}/bills/{billId}',
+    policy: 'ownerId + optional exists(accountId)',
+    note: 'Contas a pagar e passivos isolados por proprietário.',
+  },
+  {
     name: 'users/{userId}/history/{snapshotId}',
     policy: 'ownerId == auth.uid',
     note: 'Snapshots mensais de evolução patrimonial.',

@@ -335,11 +335,41 @@ html.light .border-t.border-\[\#1E2624\] {
   border-color: #d5e0db !important;
 }
 
-html.light .bg-\[\#2A1818\],
+html.light .bg-\[\#202927\] {
+  background-color: #dce8e3 !important;
+}
+
+html.light .bg-\[\#2A1818\] {
+  background-color: #fdecec !important;
+}
+
+html.light .bg-\[\#2A2414\] {
+  background-color: #fff4d8 !important;
+}
+
 html.light .bg-\[\#171F1D\],
 html.light .bg-\[\#10282E\],
-html.light .bg-\[\#12262A\] {
-  background-color: #f3f7f5 !important;
+html.light .bg-\[\#12262A\],
+html.light .bg-\[\#132922\] {
+  background-color: #e8f6ef !important;
+}
+
+html.light .text-\[\#E67C7C\],
+html.light .text-\[\#e67c7c\] {
+  color: #b42318 !important;
+}
+
+html.light .text-\[\#16C784\],
+html.light .text-\[\#16c784\] {
+  color: #0f7a56 !important;
+}
+
+html.light .text-\[\#F5C451\] {
+  color: #8a6410 !important;
+}
+
+html.light .border-\[\#5A4A22\] {
+  border-color: #e4d3a4 !important;
 }
 
 html.light .border-\[\#4A2929\],
