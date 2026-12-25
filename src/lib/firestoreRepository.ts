@@ -16,6 +16,9 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   BankAccount,
+  CardInstallment,
+  CardPurchase,
+  CreditCard,
   FinanceDataset,
   HistoricalSnapshot,
   PayableBill,
@@ -31,7 +34,7 @@ import { db, handleFirestoreError, OperationType } from './firebase.ts';
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_KEY_PATTERN = /^\d{4}-\d{2}$/;
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
 
 function clip(value: string, maxLen: number): string {
   return value.trim().slice(0, maxLen);
@@ -178,12 +181,18 @@ export async function loadUserFinanceDataset(user: User): Promise<{
   const txPath = `users/${uid}/transactions`;
   const goalsPath = `users/${uid}/savingsGoals`;
   const billsPath = `users/${uid}/bills`;
+  const cardsPath = `users/${uid}/creditCards`;
+  const purchasesPath = `users/${uid}/cardPurchases`;
+  const installmentsPath = `users/${uid}/cardInstallments`;
   const historyPath = `users/${uid}/history`;
 
   let accounts: BankAccount[] = [];
   let transactions: Transaction[] = [];
   let savingsGoals: SavingsGoal[] = [];
   let bills: PayableBill[] = [];
+  let creditCards: CreditCard[] = [];
+  let cardPurchases: CardPurchase[] = [];
+  let cardInstallments: CardInstallment[] = [];
   let history: HistoricalSnapshot[] = [];
 
   try {
@@ -227,7 +236,10 @@ export async function loadUserFinanceDataset(user: User): Promise<{
           id: String(data.id),
           ownerId: String(data.ownerId),
           accountId: String(data.accountId),
-          type: data.type as Transaction['type'],
+          type:
+            data.type === 'income' || data.type === 'saving' || data.type === 'transfer'
+              ? data.type
+              : 'expense',
           category: data.category as Transaction['category'],
           description: String(data.description),
           amount: Number(data.amount ?? 0),
@@ -289,6 +301,7 @@ export async function loadUserFinanceDataset(user: User): Promise<{
               : 'bill',
           status: data.status === 'paid' ? 'paid' : 'pending',
           ...(typeof data.accountId === 'string' ? { accountId: data.accountId } : {}),
+          ...(typeof data.cardId === 'string' ? { cardId: data.cardId } : {}),
           ...(typeof data.paidAt === 'string' ? { paidAt: data.paidAt } : {}),
           ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
           createdAt:
@@ -300,6 +313,87 @@ export async function loadUserFinanceDataset(user: User): Promise<{
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, billsPath);
+  }
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, cardsPath), where('ownerId', '==', uid), limit(40))
+    );
+    creditCards = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id),
+        ownerId: String(data.ownerId),
+        institutionId: String(data.institutionId),
+        ...(typeof data.customInstitutionName === 'string'
+          ? { customInstitutionName: data.customInstitutionName }
+          : {}),
+        nickname: String(data.nickname),
+        creditLimit: Number(data.creditLimit ?? 0),
+        closingDay: Number(data.closingDay ?? 10),
+        dueDay: Number(data.dueDay ?? 17),
+        ...(typeof data.paymentAccountId === 'string' ? { paymentAccountId: data.paymentAccountId } : {}),
+        ...(typeof data.syncedUsedAmount === 'number' ? { syncedUsedAmount: data.syncedUsedAmount } : {}),
+        syncSource:
+          data.syncSource === 'open_finance' || data.syncSource === 'statement_import'
+            ? data.syncSource
+            : 'manual',
+        lastUpdatedAt: String(data.lastUpdatedAt ?? new Date().toISOString()),
+        ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, cardsPath);
+  }
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, purchasesPath), where('ownerId', '==', uid), limit(200))
+    );
+    cardPurchases = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id),
+        ownerId: String(data.ownerId),
+        cardId: String(data.cardId),
+        description: String(data.description),
+        amount: Number(data.amount ?? 0),
+        installments: Number(data.installments ?? 1),
+        date: String(data.date),
+        category: data.category as CardPurchase['category'],
+        ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
+        createdAt:
+          typeof data.createdAt?.toDate === 'function'
+            ? data.createdAt.toDate().toISOString()
+            : new Date().toISOString(),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, purchasesPath);
+  }
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, installmentsPath), where('ownerId', '==', uid), limit(400))
+    );
+    cardInstallments = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id),
+        ownerId: String(data.ownerId),
+        purchaseId: String(data.purchaseId),
+        cardId: String(data.cardId),
+        installmentNumber: Number(data.installmentNumber ?? 1),
+        installmentCount: Number(data.installmentCount ?? 1),
+        amount: Number(data.amount ?? 0),
+        statementMonth: String(data.statementMonth),
+        dueDate: String(data.dueDate),
+        status: data.status === 'paid' ? 'paid' : 'pending',
+        ...(typeof data.paidAt === 'string' ? { paidAt: data.paidAt } : {}),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, installmentsPath);
   }
 
   try {
@@ -336,6 +430,9 @@ export async function loadUserFinanceDataset(user: User): Promise<{
       transactions,
       savingsGoals,
       bills,
+      creditCards,
+      cardPurchases,
+      cardInstallments,
       history,
       preferences,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -591,6 +688,8 @@ function billPayload(uid: string, bill: PayableBill, forUpdate: boolean): Record
   };
   if (bill.accountId) payload.accountId = assertValidId(bill.accountId);
   else if (forUpdate) payload.accountId = deleteField();
+  if (bill.cardId) payload.cardId = assertValidId(bill.cardId);
+  else if (forUpdate) payload.cardId = deleteField();
   if (bill.paidAt) payload.paidAt = safeIsoDate(bill.paidAt);
   else if (forUpdate) payload.paidAt = deleteField();
   if (bill.notes?.trim()) payload.notes = clip(bill.notes, 280);
@@ -880,6 +979,166 @@ export async function seedStarterDemoData(
   }
 }
 
+export async function createCreditCardDoc(uid: string, card: CreditCard): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(card.id);
+  const path = `users/${safeUid}/creditCards/${safeId}`;
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    ownerId: safeUid,
+    institutionId: assertValidId(card.institutionId, 40),
+    nickname: clip(card.nickname || 'Cartão', 60),
+    creditLimit: safeNumber(Math.max(0, card.creditLimit), 0),
+    closingDay: Math.min(28, Math.max(1, Math.round(card.closingDay || 10))),
+    dueDay: Math.min(28, Math.max(1, Math.round(card.dueDay || 17))),
+    syncSource: card.syncSource,
+    lastUpdatedAt: safeIsoTimestamp(card.lastUpdatedAt),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (card.customInstitutionName?.trim()) payload.customInstitutionName = clip(card.customInstitutionName, 60);
+  if (card.paymentAccountId) payload.paymentAccountId = assertValidId(card.paymentAccountId);
+  if (typeof card.syncedUsedAmount === 'number') {
+    payload.syncedUsedAmount = safeNumber(Math.max(0, card.syncedUsedAmount), 0);
+  }
+  if (card.notes?.trim()) payload.notes = clip(card.notes, 280);
+  try {
+    await setDoc(doc(db, 'users', safeUid, 'creditCards', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCreditCardDoc(uid: string, card: CreditCard): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(card.id);
+  const path = `users/${safeUid}/creditCards/${safeId}`;
+  const payload: Record<string, unknown> = {
+    institutionId: assertValidId(card.institutionId, 40),
+    nickname: clip(card.nickname || 'Cartão', 60),
+    creditLimit: safeNumber(Math.max(0, card.creditLimit), 0),
+    closingDay: Math.min(28, Math.max(1, Math.round(card.closingDay || 10))),
+    dueDay: Math.min(28, Math.max(1, Math.round(card.dueDay || 17))),
+    lastUpdatedAt: safeIsoTimestamp(card.lastUpdatedAt),
+    updatedAt: serverTimestamp(),
+  };
+  if (card.customInstitutionName?.trim()) payload.customInstitutionName = clip(card.customInstitutionName, 60);
+  if (card.paymentAccountId) payload.paymentAccountId = assertValidId(card.paymentAccountId);
+  else payload.paymentAccountId = deleteField();
+  if (typeof card.syncedUsedAmount === 'number') {
+    payload.syncedUsedAmount = safeNumber(Math.max(0, card.syncedUsedAmount), 0);
+  }
+  if (card.notes?.trim()) payload.notes = clip(card.notes, 280);
+  else payload.notes = deleteField();
+  try {
+    await updateDoc(doc(db, 'users', safeUid, 'creditCards', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCreditCardDoc(uid: string, cardId: string): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(cardId);
+  const path = `users/${safeUid}/creditCards/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', safeUid, 'creditCards', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createCardPurchaseDoc(uid: string, purchase: CardPurchase): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(purchase.id);
+  const path = `users/${safeUid}/cardPurchases/${safeId}`;
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    ownerId: safeUid,
+    cardId: assertValidId(purchase.cardId),
+    description: clip(purchase.description || 'Compra no cartão', 120),
+    amount: safeNumber(Math.abs(purchase.amount), 0.01),
+    installments: Math.min(48, Math.max(1, Math.round(purchase.installments || 1))),
+    date: safeIsoDate(purchase.date),
+    category: clip(purchase.category || 'Compras', 40),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (purchase.notes?.trim()) payload.notes = clip(purchase.notes, 280);
+  try {
+    await setDoc(doc(db, 'users', safeUid, 'cardPurchases', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function createCardInstallmentDoc(uid: string, installment: CardInstallment): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(installment.id);
+  const path = `users/${safeUid}/cardInstallments/${safeId}`;
+  try {
+    await setDoc(doc(db, 'users', safeUid, 'cardInstallments', safeId), {
+      id: safeId,
+      ownerId: safeUid,
+      purchaseId: assertValidId(installment.purchaseId),
+      cardId: assertValidId(installment.cardId),
+      installmentNumber: Math.max(1, Math.round(installment.installmentNumber)),
+      installmentCount: Math.max(1, Math.round(installment.installmentCount)),
+      amount: safeNumber(Math.abs(installment.amount), 0.01),
+      statementMonth: MONTH_KEY_PATTERN.test(installment.statementMonth)
+        ? installment.statementMonth
+        : safeIsoDate().slice(0, 7),
+      dueDate: safeIsoDate(installment.dueDate),
+      status: installment.status === 'paid' ? 'paid' : 'pending',
+      ...(installment.paidAt ? { paidAt: safeIsoDate(installment.paidAt) } : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCardInstallmentDoc(uid: string, installment: CardInstallment): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(installment.id);
+  const path = `users/${safeUid}/cardInstallments/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'users', safeUid, 'cardInstallments', safeId), {
+      status: installment.status === 'paid' ? 'paid' : 'pending',
+      ...(installment.paidAt ? { paidAt: safeIsoDate(installment.paidAt) } : { paidAt: deleteField() }),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function upsertOpenFinanceCreditCardDoc(uid: string, card: CreditCard): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(card.id);
+  const ref = doc(db, 'users', safeUid, 'creditCards', safeId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await createCreditCardDoc(safeUid, card);
+    } else {
+      await updateCreditCardDoc(safeUid, {
+        ...card,
+        creditLimit: Number(snap.data().creditLimit ?? card.creditLimit),
+        closingDay: Number(snap.data().closingDay ?? card.closingDay),
+        dueDay: Number(snap.data().dueDay ?? card.dueDay),
+        paymentAccountId:
+          typeof snap.data().paymentAccountId === 'string'
+            ? String(snap.data().paymentAccountId)
+            : card.paymentAccountId,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${safeUid}/creditCards/${safeId}`);
+  }
+}
+
 /**
  * Deletes all user-owned financial documents in Firestore (bounded deletes).
  */
@@ -889,6 +1148,9 @@ export async function wipeUserFirestoreData(uid: string): Promise<void> {
     'transactions',
     'savingsGoals',
     'bills',
+    'cardInstallments',
+    'cardPurchases',
+    'creditCards',
     'history',
     'openFinanceConnections',
     'accounts',

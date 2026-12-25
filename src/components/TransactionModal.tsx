@@ -27,6 +27,7 @@ interface TransactionModalProps {
     date: string;
     notes?: string;
     applyToBalance: boolean;
+    transferToAccountId?: string;
   }) => void;
   onDelete?: (txId: string) => void;
 }
@@ -53,6 +54,9 @@ export function TransactionModal({
   const [date, setDate] = useState(initialTransaction?.date ?? todayISODate());
   const [notes, setNotes] = useState(initialTransaction?.notes ?? '');
   const [applyToBalance, setApplyToBalance] = useState(!initialTransaction);
+  const [transferToAccountId, setTransferToAccountId] = useState(
+    accounts.find((acc) => acc.id !== (initialTransaction?.accountId ?? accounts[0]?.id))?.id ?? ''
+  );
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -93,16 +97,24 @@ export function TransactionModal({
       return;
     }
 
+    if (type === 'transfer') {
+      if (!transferToAccountId || transferToAccountId === accountId) {
+        setError('Escolha uma conta de destino diferente.');
+        return;
+      }
+    }
+
     onSave({
       id: initialTransaction?.id,
       accountId,
       type,
-      category,
+      category: type === 'transfer' ? 'Outros' : category,
       description: trimmedDesc,
       amount: parsedAmount,
       date,
       notes: notes.trim() || undefined,
-      applyToBalance,
+      applyToBalance: type === 'transfer' ? true : applyToBalance,
+      transferToAccountId: type === 'transfer' ? transferToAccountId : undefined,
     });
   };
 
@@ -144,15 +156,17 @@ export function TransactionModal({
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
           <div className="px-5 sm:px-6 overflow-y-auto flex-1 space-y-4 pb-4">
             {/* Type segmented tabs */}
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#101413] border border-[#202826]">
-              {(['income', 'expense', 'saving'] as TransactionType[]).map((item) => {
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-[#101413] border border-[#202826]">
+              {(['income', 'expense', 'saving', 'transfer'] as TransactionType[]).map((item) => {
                 const active = type === item;
                 const activeClass =
                   item === 'income'
                     ? 'bg-[#16C784] text-[#071510]'
                     : item === 'expense'
                       ? 'bg-[#E67C7C] text-[#1C0B0B]'
-                      : 'bg-[#22B8CF] text-[#06181B]';
+                      : item === 'transfer'
+                        ? 'bg-[#22B8CF] text-[#06181B]'
+                        : 'bg-[#22B8CF] text-[#06181B]';
                 return (
                   <button
                     key={item}
@@ -226,6 +240,25 @@ export function TransactionModal({
                 </select>
               </div>
 
+              {type === 'transfer' ? (
+              <div>
+                <label htmlFor="tx-dest" className="block text-[12.5px] text-[#9BB0A9] mb-1.5">
+                  Conta de destino
+                </label>
+                <select
+                  id="tx-dest"
+                  value={transferToAccountId}
+                  onChange={(e) => setTransferToAccountId(e.target.value)}
+                  className="w-full rounded-xl bg-[#101413] border border-[#24302C] px-3.5 py-2.5 text-[13.5px] text-[#F2F7F5] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50"
+                >
+                  {accounts.filter((acc) => acc.id !== accountId).map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.nickname}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              ) : (
               <div>
                 <label htmlFor="tx-category" className="block text-[12.5px] text-[#9BB0A9] mb-1.5">
                   Categoria
@@ -243,6 +276,7 @@ export function TransactionModal({
                   ))}
                 </select>
               </div>
+              )}
             </div>
 
             <div>
@@ -259,7 +293,7 @@ export function TransactionModal({
               />
             </div>
 
-            {!initialTransaction && (
+            {!initialTransaction && type !== 'transfer' && (
               <label className="flex items-center gap-2.5 text-[13px] text-[#B7C8C2] cursor-pointer pt-1">
                 <input
                   type="checkbox"

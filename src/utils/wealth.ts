@@ -1,5 +1,6 @@
-import type { BankAccount, BillDueStatus, PayableBill } from '../domain/models.ts';
+import type { BankAccount, BillDueStatus, CardInstallment, CardPurchase, CreditCard, PayableBill } from '../domain/models.ts';
 import { todayISODate } from './formatters.ts';
+import { computeFinanceSnapshot, type FinanceSnapshot } from './financeEngine.ts';
 
 export interface WealthSummary {
   checkingTotal: number;
@@ -15,6 +16,13 @@ export interface WealthSummary {
   netWorth: number;
   pendingBillCount: number;
   overdueBillCount: number;
+  positiveWealth: number;
+  adjustedNetWorth: number;
+  freeToSpend: number;
+  reservedAssets: number;
+  cardOpenDebt: number;
+  cardAvailableLimit: number;
+  snapshot: FinanceSnapshot;
 }
 
 export function getBillDueStatus(bill: PayableBill, today = todayISODate()): BillDueStatus {
@@ -38,41 +46,41 @@ export function sortBillsByDueDate(bills: PayableBill[]): PayableBill[] {
   });
 }
 
-export function computeWealthSummary(accounts: BankAccount[], bills: PayableBill[]): WealthSummary {
-  const included = accounts.filter((account) => account.includeInNetWorth);
-  const positive = (type: BankAccount['type']) =>
-    included
-      .filter((account) => account.type === type)
-      .reduce((sum, account) => sum + Math.max(0, account.balance), 0);
-
-  const checkingTotal = positive('checking');
-  const walletTotal = positive('wallet');
-  const savingsTotal = positive('savings');
-  const investmentTotal = positive('investment');
-  const negativeAccountBalances = included.reduce(
-    (sum, account) => sum + Math.max(0, -account.balance),
-    0
-  );
-
-  const pendingBills = bills.filter((bill) => bill.status === 'pending');
-  const pendingBillsTotal = pendingBills.reduce((sum, bill) => sum + bill.amount, 0);
-  const liquidGross = checkingTotal + walletTotal;
-  const activeAssets = liquidGross + savingsTotal + investmentTotal;
-  const liabilitiesTotal = pendingBillsTotal + negativeAccountBalances;
+export function computeWealthSummary(
+  accounts: BankAccount[],
+  bills: PayableBill[],
+  creditCards: CreditCard[] = [],
+  cardPurchases: CardPurchase[] = [],
+  cardInstallments: CardInstallment[] = []
+): WealthSummary {
+  const snapshot = computeFinanceSnapshot({
+    accounts,
+    bills,
+    creditCards,
+    cardPurchases,
+    cardInstallments,
+  });
 
   return {
-    checkingTotal,
-    walletTotal,
-    savingsTotal,
-    investmentTotal,
-    liquidGross,
-    activeAssets,
-    negativeAccountBalances,
-    pendingBillsTotal,
-    liabilitiesTotal,
-    liquidFree: liquidGross - pendingBillsTotal,
-    netWorth: activeAssets - liabilitiesTotal,
-    pendingBillCount: pendingBills.length,
-    overdueBillCount: pendingBills.filter((bill) => getBillDueStatus(bill) === 'overdue').length,
+    checkingTotal: snapshot.checkingTotal,
+    walletTotal: snapshot.walletTotal,
+    savingsTotal: snapshot.savingsTotal,
+    investmentTotal: snapshot.investmentTotal,
+    liquidGross: snapshot.positiveWealth,
+    activeAssets: snapshot.totalAssets,
+    negativeAccountBalances: snapshot.negativeAccountBalances,
+    pendingBillsTotal: snapshot.pendingBillsTotal,
+    liabilitiesTotal: snapshot.pendingCommitments,
+    liquidFree: snapshot.freeToSpend,
+    netWorth: snapshot.adjustedNetWorth,
+    pendingBillCount: snapshot.pendingBillCount,
+    overdueBillCount: snapshot.overdueBillCount,
+    positiveWealth: snapshot.positiveWealth,
+    adjustedNetWorth: snapshot.adjustedNetWorth,
+    freeToSpend: snapshot.freeToSpend,
+    reservedAssets: snapshot.reservedAssets,
+    cardOpenDebt: snapshot.cardOpenDebt,
+    cardAvailableLimit: snapshot.cardAvailableLimit,
+    snapshot,
   };
 }

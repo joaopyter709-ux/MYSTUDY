@@ -1,5 +1,8 @@
 import type {
   BankAccount,
+  CardInstallment,
+  CardPurchase,
+  CreditCard,
   FinanceDataset,
   HistoricalSnapshot,
   PayableBill,
@@ -7,9 +10,10 @@ import type {
   Transaction,
   UserPreferences,
 } from '../domain/models.ts';
+import { applyCardPurchase, booksFromDataset } from '../utils/financeEngine.ts';
 
 const STORAGE_KEY = 'mybalance_private_dataset_v1';
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
 const LOCAL_OWNER_ID = 'owner_personal_demo';
 
 function isoDaysAgo(daysAgo: number): string {
@@ -316,18 +320,6 @@ export function buildInitialMockDataset(): FinanceDataset {
       createdAt: isoDaysAgo(8),
     },
     {
-      id: 'bill_cartao',
-      ownerId: LOCAL_OWNER_ID,
-      description: 'Fatura cartão Nubank',
-      amount: 1240.9,
-      dueDate: dateDaysFromNow(5),
-      category: 'Compras',
-      kind: 'credit_card',
-      status: 'pending',
-      accountId: 'acc_nubank_cc',
-      createdAt: isoDaysAgo(4),
-    },
-    {
       id: 'bill_ipva',
       ownerId: LOCAL_OWNER_ID,
       description: 'IPVA · 2ª parcela',
@@ -410,15 +402,72 @@ export function buildInitialMockDataset(): FinanceDataset {
     defaultPeriod: '6m',
   };
 
+  const creditCards: CreditCard[] = [
+    {
+      id: 'card_nubank',
+      ownerId: LOCAL_OWNER_ID,
+      institutionId: 'nubank',
+      nickname: 'Nubank Roxinho',
+      creditLimit: 8500,
+      closingDay: 10,
+      dueDay: 17,
+      paymentAccountId: 'acc_nubank_cc',
+      syncSource: 'manual',
+      lastUpdatedAt: isoDaysAgo(0),
+      notes: 'Limite de crédito não entra no patrimônio positivo.',
+    },
+  ];
+
+  const seeded = applyCardPurchase(
+    booksFromDataset({
+      ownerId: LOCAL_OWNER_ID,
+      accounts,
+      transactions,
+      bills,
+      creditCards,
+      cardPurchases: [],
+      cardInstallments: [],
+    }),
+    {
+      cardId: 'card_nubank',
+      description: 'Fatura em aberto · compras do ciclo',
+      amount: 1240.9,
+      installments: 1,
+      date: dateDaysAgo(4),
+      category: 'Compras',
+      createId: (() => {
+        let n = 0;
+        return (prefix: string) => `${prefix}_nubank_ciclo_${++n}`;
+      })(),
+    }
+  );
+
+  const cardPurchases: CardPurchase[] = seeded.cardPurchases;
+  const cardInstallments: CardInstallment[] = seeded.cardInstallments;
+
   return {
     ownerId: LOCAL_OWNER_ID,
     accounts,
     transactions,
     savingsGoals,
     bills,
+    creditCards,
+    cardPurchases,
+    cardInstallments,
     history,
     preferences,
     schemaVersion: CURRENT_SCHEMA_VERSION,
+  };
+}
+
+export function normalizeFinanceDataset(dataset: FinanceDataset): FinanceDataset {
+  return {
+    ...dataset,
+    bills: dataset.bills ?? [],
+    creditCards: dataset.creditCards ?? [],
+    cardPurchases: dataset.cardPurchases ?? [],
+    cardInstallments: dataset.cardInstallments ?? [],
+    schemaVersion: Math.max(dataset.schemaVersion ?? 1, CURRENT_SCHEMA_VERSION),
   };
 }
 
@@ -441,12 +490,12 @@ export function purgeLegacyBrowserFinancialStorage(): void {
  */
 export function loadFinanceDataset(): FinanceDataset {
   purgeLegacyBrowserFinancialStorage();
-  return buildInitialMockDataset();
+  return normalizeFinanceDataset(buildInitialMockDataset());
 }
 
 export function clearFinanceDataset(): FinanceDataset {
   purgeLegacyBrowserFinancialStorage();
-  return buildInitialMockDataset();
+  return normalizeFinanceDataset(buildInitialMockDataset());
 }
 
 export function wipeAllFinancialState(): FinanceDataset {
@@ -457,6 +506,9 @@ export function wipeAllFinancialState(): FinanceDataset {
     transactions: [],
     savingsGoals: [],
     bills: [],
+    creditCards: [],
+    cardPurchases: [],
+    cardInstallments: [],
     history: [],
     preferences: {
       displayName: 'Usuário',

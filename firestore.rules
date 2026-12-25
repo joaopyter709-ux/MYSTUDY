@@ -154,7 +154,7 @@ service cloud.firestore {
         && data.ownerId == userId
         && isValidId(data.ownerId)
         && isValidId(data.accountId)
-        && data.type in ['income', 'expense', 'saving']
+        && data.type in ['income', 'expense', 'saving', 'transfer']
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
         && data.description is string && data.description.size() >= 1 && data.description.size() <= 120
         && isPositiveNumber(data.amount)
@@ -172,7 +172,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerId', 'description', 'amount', 'dueDate', 'category',
-          'kind', 'status', 'accountId', 'paidAt', 'notes', 'createdAt', 'updatedAt'
+          'kind', 'status', 'accountId', 'cardId', 'paidAt', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.id == billId
         && isValidId(data.id)
@@ -185,6 +185,7 @@ service cloud.firestore {
         && data.kind in ['bill', 'credit_card', 'debt', 'expense']
         && data.status in ['pending', 'paid']
         && (!('accountId' in data) || isValidId(data.accountId))
+        && (!('cardId' in data) || isValidId(data.cardId))
         && (!('paidAt' in data) || isValidIsoDate(data.paidAt))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
         && data.createdAt is timestamp
@@ -260,6 +261,86 @@ service cloud.firestore {
         && data.status in ['pending_authorization', 'active', 'expired', 'revoked', 'error']
         && (!('consentExpiresAt' in data) || isValidTimestampString(data.consentExpiresAt))
         && (!('lastSyncedAt' in data) || isValidTimestampString(data.lastSyncedAt))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreditCard(data, userId, cardId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'institutionId', 'nickname', 'creditLimit',
+          'closingDay', 'dueDay', 'syncSource', 'lastUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'institutionId', 'customInstitutionName', 'nickname', 'creditLimit',
+          'closingDay', 'dueDay', 'paymentAccountId', 'syncedUsedAmount', 'syncSource',
+          'notes', 'lastUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == cardId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 40
+        && data.institutionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('customInstitutionName' in data) || (data.customInstitutionName is string && data.customInstitutionName.size() <= 60))
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 60
+        && isNonNegativeNumber(data.creditLimit)
+        && data.closingDay is int && data.closingDay >= 1 && data.closingDay <= 28
+        && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 28
+        && (!('paymentAccountId' in data) || isValidId(data.paymentAccountId))
+        && (!('syncedUsedAmount' in data) || isNonNegativeNumber(data.syncedUsedAmount))
+        && data.syncSource in ['manual', 'open_finance', 'statement_import']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
+        && isValidTimestampString(data.lastUpdatedAt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCardPurchase(data, userId, purchaseId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'cardId', 'description', 'amount', 'installments',
+          'date', 'category', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'cardId', 'description', 'amount', 'installments',
+          'date', 'category', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.id == purchaseId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidId(data.cardId)
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 120
+        && isPositiveNumber(data.amount)
+        && data.installments is int && data.installments >= 1 && data.installments <= 48
+        && isValidIsoDate(data.date)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCardInstallment(data, userId, installmentId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'purchaseId', 'cardId', 'installmentNumber', 'installmentCount',
+          'amount', 'statementMonth', 'dueDate', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'purchaseId', 'cardId', 'installmentNumber', 'installmentCount',
+          'amount', 'statementMonth', 'dueDate', 'status', 'paidAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == installmentId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidId(data.purchaseId)
+        && isValidId(data.cardId)
+        && data.installmentNumber is int && data.installmentNumber >= 1 && data.installmentNumber <= 48
+        && data.installmentCount is int && data.installmentCount >= 1 && data.installmentCount <= 48
+        && isPositiveNumber(data.amount)
+        && isValidMonthKey(data.statementMonth)
+        && isValidIsoDate(data.dueDate)
+        && data.status in ['pending', 'paid']
+        && (!('paidAt' in data) || isValidIsoDate(data.paidAt))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -436,7 +517,7 @@ service cloud.firestore {
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'description', 'amount', 'dueDate', 'category', 'kind',
-              'status', 'accountId', 'paidAt', 'notes', 'updatedAt'
+              'status', 'accountId', 'cardId', 'paidAt', 'notes', 'updatedAt'
             ])
           )
           && hasWorkspaceMasterGate(userId)
@@ -511,6 +592,77 @@ service cloud.firestore {
           && hasWorkspaceMasterGate(userId);
 
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(snapshotId);
+      }
+
+      match /creditCards/{cardId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(cardId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(cardId)
+          && isValidCreditCard(incoming(), userId, cardId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(cardId)
+          && isValidCreditCard(incoming(), userId, cardId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'institutionId', 'customInstitutionName', 'nickname', 'creditLimit',
+            'closingDay', 'dueDay', 'paymentAccountId', 'syncedUsedAmount',
+            'notes', 'lastUpdatedAt', 'updatedAt'
+          ])
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(cardId);
+      }
+
+      match /cardPurchases/{purchaseId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(purchaseId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(purchaseId)
+          && isValidCardPurchase(incoming(), userId, purchaseId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(purchaseId);
+      }
+
+      match /cardInstallments/{installmentId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(installmentId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(installmentId)
+          && isValidCardInstallment(incoming(), userId, installmentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(installmentId)
+          && isValidCardInstallment(incoming(), userId, installmentId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt', 'updatedAt'])
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(installmentId);
       }
 
       // Open Finance Connections (Non-secret metadata only — never tokens or passwords)

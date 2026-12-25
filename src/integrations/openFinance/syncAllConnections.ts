@@ -1,4 +1,4 @@
-import type { BankAccount, Transaction } from '../../domain/models.ts';
+import type { BankAccount, CreditCard, Transaction } from '../../domain/models.ts';
 import type { OpenFinanceConnectionRecord } from './types.ts';
 import {
   fetchAuthorizedAccounts,
@@ -7,13 +7,17 @@ import {
 } from './openFinanceClient.ts';
 import {
   detectInstitutionFromName,
+  isPluggyCreditAccount,
   mapPluggyAccountToDomain,
+  mapPluggyCreditCardToDomain,
   mapPluggyTransactionToDomain,
 } from './syncMapper.ts';
 import {
+  deleteBankAccountDoc,
   loadOpenFinanceConnections,
   saveOpenFinanceConnectionDoc,
   upsertOpenFinanceAccountDoc,
+  upsertOpenFinanceCreditCardDoc,
   upsertOpenFinanceTransactionDoc,
 } from '../../lib/firestoreRepository.ts';
 
@@ -21,12 +25,14 @@ export interface SyncItemResult {
   connection: OpenFinanceConnectionRecord;
   connectorName: string;
   accounts: BankAccount[];
+  creditCards: CreditCard[];
   transactions: Transaction[];
 }
 
 export interface SyncAllResult {
   connections: OpenFinanceConnectionRecord[];
   accounts: BankAccount[];
+  creditCards: CreditCard[];
   transactions: Transaction[];
   syncedItems: number;
   failedItems: number;
@@ -49,18 +55,37 @@ export async function syncSingleOpenFinanceItem(params: {
   const accountsPayload = await fetchAuthorizedAccounts(cleanItemId, idToken);
   const detected = detectInstitutionFromName(itemInfo.connectorName);
 
-  const mappedAccounts: BankAccount[] = accountsPayload.accounts.map((snap) =>
-    mapPluggyAccountToDomain({
-      ownerId: uid,
-      connectorName: itemInfo.connectorName,
-      snapshot: snap,
-    })
-  );
+  const mappedAccounts: BankAccount[] = [];
+  const mappedCards: CreditCard[] = [];
+  for (const snap of accountsPayload.accounts) {
+    if (isPluggyCreditAccount(snap.type, snap.subtype)) {
+      mappedCards.push(
+        mapPluggyCreditCardToDomain({
+          ownerId: uid,
+          connectorName: itemInfo.connectorName,
+          snapshot: snap,
+        })
+      );
+    } else {
+      mappedAccounts.push(
+        mapPluggyAccountToDomain({
+          ownerId: uid,
+          connectorName: itemInfo.connectorName,
+          snapshot: snap,
+        })
+      );
+    }
+  }
 
   // Upsert accounts first so Firestore referential integrity exists() passes for transactions.
   // If an account was deleted or had its balance cleared/zeroed, this restores its real balance.
   for (const acc of mappedAccounts) {
     await upsertOpenFinanceAccountDoc(uid, acc);
+  }
+  for (const card of mappedCards) {
+    await upsertOpenFinanceCreditCardDoc(uid, card);
+    // Previously misclassified credit products may still exist as wallet accounts.
+    await deleteBankAccountDoc(uid, card.id).catch(() => {});
   }
 
   const today = new Date();
@@ -69,9 +94,13 @@ export async function syncSingleOpenFinanceItem(params: {
   const toDate = today.toISOString().slice(0, 10);
 
   const mappedTransactions: Transaction[] = [];
-  for (let i = 0; i < accountsPayload.accounts.length; i += 1) {
-    const rawAcc = accountsPayload.accounts[i];
-    const domainAcc = mappedAccounts[i];
+  for (const rawAcc of accountsPayload.accounts) {
+    if (isPluggyCreditAccount(rawAcc.type, rawAcc.subtype)) continue;
+    const domainAcc = mapPluggyAccountToDomain({
+      ownerId: uid,
+      connectorName: itemInfo.connectorName,
+      snapshot: rawAcc,
+    });
     try {
       const txPayload = await fetchAuthorizedTransactions({
         itemId: cleanItemId,
@@ -105,7 +134,7 @@ export async function syncSingleOpenFinanceItem(params: {
     status: 'active',
     consentExpiresAt: itemInfo.consentExpiresAt,
     lastSyncedAt: new Date().toISOString(),
-    authorizedAccountIds: mappedAccounts.map((a) => a.id),
+    authorizedAccountIds: [...mappedAccounts.map((a) => a.id), ...mappedCards.map((c) => c.id)],
   };
 
   await saveOpenFinanceConnectionDoc(uid, connRecord);
@@ -114,6 +143,7 @@ export async function syncSingleOpenFinanceItem(params: {
     connection: connRecord,
     connectorName: itemInfo.connectorName,
     accounts: mappedAccounts,
+    creditCards: mappedCards,
     transactions: mappedTransactions,
   };
 }
@@ -136,6 +166,7 @@ export async function syncAllOpenFinanceConnections(params: {
   const activeConnections = sourceConnections.filter((c) => c.status === 'active');
   const updatedConnections: OpenFinanceConnectionRecord[] = [];
   const allAccounts: BankAccount[] = [];
+  const allCreditCards: CreditCard[] = [];
   const allTransactions: Transaction[] = [];
   let syncedItems = 0;
   let failedItems = 0;
@@ -149,6 +180,7 @@ export async function syncAllOpenFinanceConnections(params: {
       });
       updatedConnections.push(result.connection);
       allAccounts.push(...result.accounts);
+      allCreditCards.push(...result.creditCards);
       allTransactions.push(...result.transactions);
       syncedItems += 1;
     } catch {
@@ -160,6 +192,7 @@ export async function syncAllOpenFinanceConnections(params: {
   return {
     connections: updatedConnections,
     accounts: allAccounts,
+    creditCards: allCreditCards,
     transactions: allTransactions,
     syncedItems,
     failedItems,

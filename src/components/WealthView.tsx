@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { BankAccount, PayableBill } from '../domain/models.ts';
+import type { BankAccount, CardInstallment, CardPurchase, CreditCard, PayableBill } from '../domain/models.ts';
+import { CreditCardsPanel } from './CreditCardsPanel.tsx';
 import { formatBRL, formatDateBR } from '../utils/formatters.ts';
 import {
   billDueStatusLabel,
@@ -12,11 +13,18 @@ import {
 interface WealthViewProps {
   accounts: BankAccount[];
   bills: PayableBill[];
+  creditCards: CreditCard[];
+  cardPurchases: CardPurchase[];
+  cardInstallments: CardInstallment[];
   hideBalances: boolean;
   onAddBill: () => void;
   onEditBill: (bill: PayableBill) => void;
   onMarkBillPaid: (billId: string) => void;
   onDeleteBill: (billId: string) => void;
+  onAddCard: () => void;
+  onAddCardPurchase: () => void;
+  onPayStatement: (card: CreditCard) => void;
+  onEditCard: (card: CreditCard) => void;
 }
 
 const KIND_LABELS: Record<PayableBill['kind'], string> = {
@@ -36,14 +44,24 @@ function statusClass(status: ReturnType<typeof getBillDueStatus>): string {
 export function WealthView({
   accounts,
   bills,
+  creditCards,
+  cardPurchases,
+  cardInstallments,
   hideBalances,
   onAddBill,
   onEditBill,
   onMarkBillPaid,
   onDeleteBill,
+  onAddCard,
+  onAddCardPurchase,
+  onPayStatement,
+  onEditCard,
 }: WealthViewProps) {
   const [billFilter, setBillFilter] = useState<'pending' | 'paid' | 'all'>('pending');
-  const summary = useMemo(() => computeWealthSummary(accounts, bills), [accounts, bills]);
+  const summary = useMemo(
+    () => computeWealthSummary(accounts, bills, creditCards, cardPurchases, cardInstallments),
+    [accounts, bills, creditCards, cardPurchases, cardInstallments]
+  );
   const accountMap = useMemo(() => {
     const map = new Map<string, BankAccount>();
     for (const account of accounts) map.set(account.id, account);
@@ -60,40 +78,56 @@ export function WealthView({
     <div className="space-y-5 animate-fade-slide">
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <article className="balance-card-gradient rounded-2xl p-5">
-          <p className="text-[12.5px] text-[#9BB3AA]">Patrimônio ativo</p>
+          <p className="text-[12.5px] text-[#9BB3AA]">Patrimônio positivo</p>
           <p className="text-[24px] font-bold text-[#F2F7F5] tabular-nums mt-1">
-            {formatBRL(summary.activeAssets, hideBalances)}
+            {formatBRL(summary.positiveWealth, hideBalances)}
           </p>
-          <p className="text-[12px] text-[#9AADA6] mt-1">Contas, carteiras, poupança e investimentos</p>
+          <p className="text-[12px] text-[#9AADA6] mt-1">Dinheiro real em contas, Pix e carteiras</p>
         </article>
         <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
-          <p className="text-[12.5px] text-[#8FA19B]">Patrimônio negativo · a pagar</p>
+          <p className="text-[12.5px] text-[#8FA19B]">Patrimônio líquido ajustado</p>
+          <p className="text-[24px] font-bold text-[#16C784] tabular-nums mt-1">
+            {formatBRL(summary.adjustedNetWorth, hideBalances)}
+          </p>
+          <p className="text-[12px] text-[#9AADA6] mt-1">Positivo menos dívidas e compromissos</p>
+        </article>
+        <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
+          <p className="text-[12.5px] text-[#8FA19B]">Dinheiro livre para gastar</p>
+          <p className="text-[24px] font-bold text-[#22B8CF] tabular-nums mt-1">
+            {formatBRL(summary.freeToSpend, hideBalances)}
+          </p>
+          <p className="text-[12px] text-[#9AADA6] mt-1">
+            Caixa {formatBRL(summary.positiveWealth, hideBalances)} − obrigações próximas{' '}
+            {formatBRL(summary.snapshot.upcomingObligations, hideBalances)}
+          </p>
+        </article>
+        <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
+          <p className="text-[12.5px] text-[#8FA19B]">Dívidas e faturas pendentes</p>
           <p className="text-[24px] font-bold text-[#E67C7C] tabular-nums mt-1">
-            {formatBRL(summary.liabilitiesTotal, hideBalances)}
+            {formatBRL(summary.snapshot.pendingCommitments, hideBalances)}
           </p>
           <p className="text-[12px] text-[#9AADA6] mt-1">
             {summary.pendingBillCount} pendente(s)
             {summary.overdueBillCount > 0 ? ` · ${summary.overdueBillCount} vencida(s)` : ''}
           </p>
         </article>
-        <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
-          <p className="text-[12.5px] text-[#8FA19B]">Saldo líquido em conta</p>
-          <p className="text-[24px] font-bold text-[#22B8CF] tabular-nums mt-1">
-            {formatBRL(summary.liquidFree, hideBalances)}
-          </p>
-          <p className="text-[12px] text-[#9AADA6] mt-1">
-            Bruto {formatBRL(summary.liquidGross, hideBalances)} − a pagar{' '}
-            {formatBRL(summary.pendingBillsTotal, hideBalances)}
-          </p>
-        </article>
-        <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
-          <p className="text-[12.5px] text-[#8FA19B]">Patrimônio líquido</p>
-          <p className="text-[24px] font-bold text-[#F2F7F5] tabular-nums mt-1">
-            {formatBRL(summary.netWorth, hideBalances)}
-          </p>
-          <p className="text-[12px] text-[#9AADA6] mt-1">Ativos − passivos</p>
-        </article>
       </section>
+
+      <CreditCardsPanel
+        cards={creditCards}
+        summaries={summary.snapshot.cards}
+        hideBalances={hideBalances}
+        cardLimitTotal={summary.snapshot.cardLimitTotal}
+        cardAvailableLimit={summary.snapshot.cardAvailableLimit}
+        cardSpendingTotal={summary.snapshot.cardSpendingTotal}
+        currentCardStatements={summary.snapshot.currentCardStatements}
+        futureCardInstallments={summary.snapshot.futureCardInstallments}
+        unpaidInstallmentPurchases={summary.snapshot.unpaidInstallmentPurchases}
+        onAddCard={onAddCard}
+        onAddPurchase={onAddCardPurchase}
+        onPayStatement={onPayStatement}
+        onEditCard={onEditCard}
+      />
 
       <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">
         <h2 className="text-[16px] font-semibold text-[#F2F7F5] mb-4">Composição dos ativos</h2>
@@ -103,6 +137,7 @@ export function WealthView({
             { label: 'Carteira Digital', value: summary.walletTotal },
             { label: 'Poupança / Economias', value: summary.savingsTotal },
             { label: 'Investimentos', value: summary.investmentTotal },
+            { label: 'Reservas e investimentos', value: summary.reservedAssets },
           ].map((item) => (
             <div key={item.label} className="rounded-xl bg-[#18201E] border border-[#232F2B] p-4">
               <p className="text-[12.5px] text-[#9AADA6]">{item.label}</p>
