@@ -5,13 +5,16 @@ import {
   Link2,
   PiggyBank,
   Settings,
+  ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
 import type { NavigationTab } from '../domain/models.ts';
 
 interface SidebarProps {
   activeTab: NavigationTab;
+  settingsSection?: 'general' | 'privacy';
   onSelectTab: (tab: NavigationTab) => void;
+  onSelectPrivacy: () => void;
 }
 
 const PRIMARY_ITEMS: Array<{ id: NavigationTab; label: string; icon: typeof LayoutGrid }> = [
@@ -61,10 +64,18 @@ export function BrandMark() {
   );
 }
 
-export function Sidebar({ activeTab, onSelectTab }: SidebarProps) {
+export function Sidebar({
+  activeTab,
+  settingsSection = 'general',
+  onSelectTab,
+  onSelectPrivacy,
+}: SidebarProps) {
   const renderNavButton = (item: { id: NavigationTab; label: string; icon: typeof LayoutGrid }) => {
     const Icon = item.icon;
-    const isActive = activeTab === item.id;
+    const isActive =
+      item.id === 'settings'
+        ? activeTab === 'settings' && settingsSection === 'general'
+        : activeTab === item.id;
     return (
       <button
         key={item.id}
@@ -84,7 +95,7 @@ export function Sidebar({ activeTab, onSelectTab }: SidebarProps) {
   };
 
   return (
-    <aside className="hidden lg:flex flex-col w-[236px] shrink-0 bg-[#111514] border-r border-[#1E2523] min-h-screen sticky top-0 h-screen">
+    <aside className="hidden lg:flex flex-col w-[252px] shrink-0 bg-[#111514] border-r border-[#1E2523] min-h-screen sticky top-0 h-screen">
       <div className="h-[68px] flex items-center px-5 border-b border-[#1E2523]">
         <BrandMark />
       </div>
@@ -109,11 +120,20 @@ export function Sidebar({ activeTab, onSelectTab }: SidebarProps) {
       <div className="px-3 py-4 border-t border-[#1E2523]">
         <button
           type="button"
-          onClick={() => onSelectTab('settings')}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium text-[#7C8F89] hover:text-[#E2EDE9] hover:bg-[#18201E] transition-colors"
+          onClick={onSelectPrivacy}
+          aria-current={activeTab === 'settings' && settingsSection === 'privacy' ? 'page' : undefined}
+          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+            activeTab === 'settings' && settingsSection === 'privacy'
+              ? 'bg-[#202927] text-[#F2F7F5]'
+              : 'text-[#7C8F89] hover:text-[#E2EDE9] hover:bg-[#18201E]'
+          }`}
         >
-          <Settings className="w-[17px] h-[17px] shrink-0 text-[#5D6E68]" />
-          <span className="truncate">Privacidade & Arquitetura</span>
+          <ShieldCheck
+            className={`w-[17px] h-[17px] shrink-0 ${
+              activeTab === 'settings' && settingsSection === 'privacy' ? 'text-[#16C784]' : 'text-[#5D6E68]'
+            }`}
+          />
+          <span>Privacidade & Arquitetura</span>
         </button>
       </div>
     </aside>

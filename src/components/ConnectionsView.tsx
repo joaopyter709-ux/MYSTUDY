@@ -35,6 +35,7 @@ import {
   saveOpenFinanceConnectionDoc,
 } from '../lib/firestoreRepository.ts';
 import { formatDateBR } from '../utils/formatters.ts';
+import { AdvancedDiagnostics } from './AdvancedDiagnostics.tsx';
 import { BankBadge } from './BankBadge.tsx';
 
 interface ConnectionsViewProps {
@@ -232,7 +233,7 @@ export function ConnectionsView({
           tone: 'info',
           title: 'Credenciais do provedor ainda não configuradas no servidor',
           detail:
-            'Seu login já está ativo, mas PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET ainda não foram definidos em Settings → Secrets no servidor.',
+            'Seu login já está ativo, mas o servidor ainda não está configurado para abrir o ambiente oficial do banco.',
         });
       } else {
         const message =
@@ -400,7 +401,7 @@ export function ConnectionsView({
                 ? 'Faça login para liberar a conexão bancária'
                 : status?.configured
                   ? 'Pronto para conectar ao seu banco'
-                  : 'Login ativo · Aguardando chaves Pluggy'}
+                  : 'Login ativo · Conexão bancária ainda não liberada'}
           </h2>
           <p className="text-[13px] text-[#93ACA3] max-w-2xl leading-relaxed">
             {statusError
@@ -409,7 +410,7 @@ export function ConnectionsView({
                 ? 'O banco de dados e o login com Google estão ativos. Entre com sua conta Google para liberar o token seguro do Open Finance.'
                 : status?.configured
                   ? `Sessão autenticada (${user.email ?? 'Google'}). Tokens de acesso permanecem exclusivamente no servidor.`
-                  : 'Sua sessão Google está autenticada. Adicione PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET em Settings → Secrets para ativar o redirecionamento real ao seu banco.'}
+                  : 'Sua sessão Google está autenticada. A conexão com o banco será liberada assim que o servidor estiver configurado.'}
           </p>
         </div>
 
@@ -496,37 +497,17 @@ export function ConnectionsView({
         </section>
       )}
 
-      {/* Server Environment Requirements */}
       <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">
-        <div className="flex items-center gap-2.5 mb-3">
+        <div className="flex items-center gap-2.5 mb-2">
           <Lock className="w-4 h-4 text-[#16C784]" />
           <h3 className="text-[15.5px] font-semibold text-[#F2F7F5]">
-            Credenciais protegidas exclusivamente no backend
+            Conexão protegida
           </h3>
         </div>
-        <p className="text-[13px] text-[#839690] mb-4 leading-relaxed">
-          O navegador nunca acessa chaves de API, tokens de consentimento ou endpoints do provedor
-          diretamente. Toda comunicação passa pelas rotas internas{' '}
-          <code className="font-mono text-[12px] text-[#CFE0DA]">/api/open-finance/*</code>.
+        <p className="text-[13px] text-[#839690] leading-relaxed">
+          Suas credenciais bancárias nunca passam pelo MYBALANCE. A autorização acontece no
+          aplicativo ou site oficial da instituição, e os tokens ficam somente no servidor.
         </p>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {(status?.requiredEnvVars ?? [
-            'PLUGGY_CLIENT_ID',
-            'PLUGGY_CLIENT_SECRET',
-            'PLUGGY_API_BASE_URL',
-          ]).map((envName) => (
-            <div
-              key={envName}
-              className="rounded-xl bg-[#101413] border border-[#202826] px-3.5 py-2.5 flex items-center justify-between gap-2"
-            >
-              <code className="font-mono text-[12px] text-[#16C784] truncate">{envName}</code>
-              <span className="text-[11.5px] text-[#7B8E88] whitespace-nowrap">
-                {status?.configured ? 'Definida' : 'Pendente'}
-              </span>
-            </div>
-          ))}
-        </div>
       </section>
 
       {/* Supported Brazilian Institutions Grid */}
@@ -684,11 +665,8 @@ export function ConnectionsView({
           Já conectou no MeuPluggy? Sincronize pelo Item ID
         </h3>
         <p className="text-[12.5px] text-[#93ACA3] mb-4 leading-relaxed">
-          Se o widget do MeuPluggy exibir erro dentro da prévia do AI Studio (restrição de OAuth em
-          iframe no celular), você não precisa reconectar: basta colar abaixo o{' '}
-          <code className="font-mono text-[#CFE0DA]">id</code> do item já autorizado (status{' '}
-          <code className="font-mono text-[#16C784]">UPDATED</code>) para importar suas contas,
-          saldos e movimentações reais.
+          Se você já autorizou o banco no MeuPluggy, não precisa reconectar: cole abaixo o
+          identificador da conexão já autorizada para importar contas, saldos e movimentações.
         </p>
 
         <form
@@ -859,17 +837,82 @@ export function ConnectionsView({
         </div>
       </section>
 
+      <AdvancedDiagnostics description="Nomes de variáveis, rotas internas e notas de ambiente usadas só na configuração do servidor.">
+        <section>
+          <div className="flex items-center gap-2.5 mb-3">
+            <Lock className="w-4 h-4 text-[#16C784]" />
+            <h3 className="text-[15.5px] font-semibold text-[#F2F7F5]">
+              Credenciais protegidas exclusivamente no backend
+            </h3>
+          </div>
+          <p className="text-[13px] text-[#839690] mb-4 leading-relaxed">
+            O navegador nunca acessa chaves de API, tokens de consentimento ou endpoints do provedor
+            diretamente. Toda comunicação passa pelas rotas internas{' '}
+            <code className="font-mono text-[12px] text-[#CFE0DA]">/api/open-finance/*</code>.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(status?.requiredEnvVars ?? [
+              'PLUGGY_CLIENT_ID',
+              'PLUGGY_CLIENT_SECRET',
+              'PLUGGY_API_BASE_URL',
+            ]).map((envName) => (
+              <div
+                key={envName}
+                className="rounded-xl bg-[#101413] border border-[#202826] px-3.5 py-2.5 flex items-center justify-between gap-2"
+              >
+                <code className="font-mono text-[12px] text-[#16C784] truncate">{envName}</code>
+                <span className="text-[11.5px] text-[#7B8E88] whitespace-nowrap">
+                  {status?.configured ? 'Definida' : 'Pendente'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <h3 className="text-[15px] font-semibold text-[#F2F7F5] mb-1">Importação por Item ID</h3>
+          <p className="text-[12.5px] text-[#93ACA3] leading-relaxed">
+            Se o widget do MeuPluggy falhar em prévia incorporada (restrição de OAuth em iframe),
+            cole o <code className="font-mono text-[#CFE0DA]">id</code> do item já autorizado com
+            status <code className="font-mono text-[#16C784]">UPDATED</code> no campo de sincronização
+            acima.
+          </p>
+        </section>
+
+        <section>
+          <h3 className="text-[15px] font-semibold text-[#F2F7F5] mb-2">
+            Etapas técnicas de ativação
+          </h3>
+          <ol className="divide-y divide-[#1E2624]">
+            {ACTIVATION_STEPS.filter((item) => item.step !== '01' && item.step !== '02').map((item) => (
+              <li key={item.step} className="py-3 first:pt-1 last:pb-1 flex items-start gap-3.5">
+                <span className="font-mono text-[12.5px] font-semibold text-[#16C784] mt-0.5 shrink-0">
+                  {item.step}.
+                </span>
+                <div>
+                  <p className="text-[14px] font-medium text-[#EEF5F2]">{item.title}</p>
+                  <p className="text-[12.5px] text-[#839690] mt-0.5 leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </AdvancedDiagnostics>
+
       {/* Activation Steps */}
       <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">
         <div className="flex items-center gap-2.5 mb-4">
           <ShieldCheck className="w-4 h-4 text-[#16C784]" />
           <h3 className="text-[16px] font-semibold text-[#F2F7F5]">
-            Etapas para ativar conexões reais (via Meu Pluggy)
+            Como conectar seu banco
           </h3>
         </div>
 
         <ol className="divide-y divide-[#1E2624]">
-          {ACTIVATION_STEPS.map((item) => (
+          {ACTIVATION_STEPS.filter((item) => item.step === '01' || item.step === '02').map((item) => (
             <li key={item.step} className="py-3.5 first:pt-1 last:pb-1 flex items-start gap-3.5">
               <span className="font-mono text-[12.5px] font-semibold text-[#16C784] mt-0.5 shrink-0">
                 {item.step}.

@@ -53,6 +53,38 @@ export function formatDateBR(dateStr: string): string {
   }).format(parsed);
 }
 
+export function isoToDateBR(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [year, month, day] = isoDate.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+export function dateBRToISO(raw: string): string | null {
+  const cleaned = raw.trim();
+  const match = cleaned.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function formatMonthLabelBR(monthKey: string): string {
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) return monthKey;
+  const parsed = new Date(`${monthKey}-01T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return monthKey;
+  const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(parsed);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export function formatShortDateBR(dateStr: string): string {
   const normalized = dateStr.length === 10 ? `${dateStr}T12:00:00` : dateStr;
   const parsed = new Date(normalized);

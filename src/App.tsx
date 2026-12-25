@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Database, Eye, EyeOff, Lock, LogIn, TrendingUp } from 'lucide-react';
+import { CheckCircle2, Database, Eye, EyeOff, Lock, LogIn, Moon, Sun, TrendingUp } from 'lucide-react';
 import type {
   AccountType,
   BankAccount,
@@ -38,6 +38,7 @@ import {
 } from './lib/firestoreRepository.ts';
 import type { OpenFinanceConnectionRecord } from './integrations/openFinance/types.ts';
 import { syncAllOpenFinanceConnections } from './integrations/openFinance/syncAllConnections.ts';
+import { applyTheme, persistTheme, readStoredTheme, type ThemeMode } from './lib/theme.ts';
 import { createId, todayISODate } from './utils/formatters.ts';
 import { BrandMark, Sidebar } from './components/Sidebar.tsx';
 import { MobileNav } from './components/MobileNav.tsx';
@@ -76,7 +77,9 @@ export default function App() {
   const [demoSeeded, setDemoSeeded] = useState(true);
   const [seedingDemo, setSeedingDemo] = useState(false);
   const [activeTab, setActiveTab] = useState<NavigationTab>('overview');
+  const [settingsSection, setSettingsSection] = useState<'general' | 'privacy'>('general');
   const [accountFilter, setAccountFilter] = useState<AccountType | 'all'>('all');
+  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme());
 
   // Modals state
   const [accountModalState, setAccountModalState] = useState<{
@@ -306,10 +309,28 @@ export default function App() {
 
   const showToast = (msg: string) => setToastMessage(msg);
 
+  useEffect(() => {
+    applyTheme(theme);
+    persistTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
   const handleNavigate = (tab: NavigationTab, nextAccountFilter?: AccountType | 'all') => {
     if (nextAccountFilter) setAccountFilter(nextAccountFilter);
     setActiveTab(tab);
+    if (tab === 'settings') setSettingsSection('general');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenPrivacy = () => {
+    setActiveTab('settings');
+    setSettingsSection('privacy');
+    window.setTimeout(() => {
+      document.getElementById('privacy-security')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
   };
 
   const handleToggleHideBalances = () => {
@@ -713,7 +734,12 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0A0D0C] text-[#F2F7F5] flex">
       {/* Desktop Sidebar */}
-      <Sidebar activeTab={activeTab} onSelectTab={(tab) => handleNavigate(tab)} />
+      <Sidebar
+        activeTab={activeTab}
+        settingsSection={settingsSection}
+        onSelectTab={(tab) => handleNavigate(tab)}
+        onSelectPrivacy={handleOpenPrivacy}
+      />
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -739,6 +765,15 @@ export default function App() {
                 <span>Evolução</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#202826] bg-[#141918] hover:border-[#2C3A36] text-[#B8CAC3] hover:text-[#F2F7F5] transition-colors cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             <button
               type="button"
@@ -898,6 +933,7 @@ export default function App() {
             <SettingsArchitectureView
               dataset={dataset}
               inactivityMinutes={inactivityMinutes}
+              focusPrivacy={settingsSection === 'privacy'}
               onInactivityMinutesChange={setInactivityMinutes}
               onLockScreenNow={() => setIsScreenLocked(true)}
               onToggleHideBalances={handleToggleHideBalances}

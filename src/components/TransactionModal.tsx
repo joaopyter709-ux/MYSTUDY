@@ -7,7 +7,9 @@ import type {
   TransactionType,
 } from '../domain/models.ts';
 import { CATEGORIES_BY_TYPE, TRANSACTION_TYPE_LABELS } from '../data/institutions.ts';
+import { useEscapeKey } from '../hooks/useEscapeKey.ts';
 import { formatNumberForInput, parseBRLInput, todayISODate } from '../utils/formatters.ts';
+import { DateFieldBR } from './DateFieldBR.tsx';
 
 interface TransactionModalProps {
   accounts: BankAccount[];
@@ -50,12 +52,11 @@ export function TransactionModal({
   const [applyToBalance, setApplyToBalance] = useState(!initialTransaction);
   const [error, setError] = useState('');
 
+  useEscapeKey(onClose);
+
   const handleTypeChange = (nextType: TransactionType) => {
     setType(nextType);
-    const available = CATEGORIES_BY_TYPE[nextType];
-    if (!available.includes(category)) {
-      setCategory(available[0]);
-    }
+    setCategory(CATEGORIES_BY_TYPE[nextType][0]);
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -72,6 +73,10 @@ export function TransactionModal({
     const trimmedDesc = description.trim();
     if (!trimmedDesc) {
       setError('Informe uma descrição curta para o lançamento.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setError('Informe a data no formato DD/MM/AAAA.');
       return;
     }
 
@@ -163,13 +168,7 @@ export function TransactionModal({
               <label htmlFor="tx-date" className="block text-[12.5px] text-[#9BB0A9] mb-1.5">
                 Data
               </label>
-              <input
-                id="tx-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full rounded-xl bg-[#101413] border border-[#24302C] px-3.5 py-2.5 text-[14px] text-[#F2F7F5] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50"
-              />
+              <DateFieldBR id="tx-date" value={date} onChange={setDate} />
             </div>
           </div>
 

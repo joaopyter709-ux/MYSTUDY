@@ -23,12 +23,18 @@ import type {
 } from '../domain/models.ts';
 import { getInstitutionById } from '../data/institutions.ts';
 import { computeNetWorthSummary } from '../data/mockRepository.ts';
+import { buildDonutSlices } from '../utils/donut.ts';
 import {
   formatBRL,
   formatCompactBRL,
   formatPercent,
   formatRelativeDate,
 } from '../utils/formatters.ts';
+import {
+  transactionAmountClass,
+  transactionAmountPrefix,
+  transactionKindLabel,
+} from '../utils/transactionDisplay.ts';
 import { CategoryIcon } from './CategoryIcon.tsx';
 
 interface OverviewViewProps {
@@ -87,6 +93,10 @@ function Sparkline({ data, color, id }: { data: number[]; color: string; id: str
   );
 }
 
+function accountCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'conta' : 'contas'}`;
+}
+
 export function OverviewView({
   accounts,
   transactions,
@@ -136,6 +146,16 @@ export function OverviewView({
       ? (netWorthDelta / previousMonth.totalNetWorth) * 100
       : 0;
 
+  const periodIncome = useMemo(
+    () => filteredHistory.reduce((sum, item) => sum + item.income, 0),
+    [filteredHistory]
+  );
+  const periodExpense = useMemo(
+    () => filteredHistory.reduce((sum, item) => sum + item.expense, 0),
+    [filteredHistory]
+  );
+  const periodNet = periodIncome - periodExpense;
+
   const accountMap = useMemo(() => {
     const map = new Map<string, BankAccount>();
     for (const acc of accounts) map.set(acc.id, acc);
@@ -153,15 +173,7 @@ export function OverviewView({
           : inst.shortName;
         grouped.set(name, (grouped.get(name) ?? 0) + acc.balance);
       }
-      const total = Array.from(grouped.values()).reduce((s, v) => s + v, 0);
-      return Array.from(grouped.entries())
-        .sort((a, b) => b[1] - a[1])
-        .map(([name, value], index) => ({
-          name,
-          value,
-          percent: total > 0 ? (value / total) * 100 : 0,
-          color: DONUT_PALETTE[index % DONUT_PALETTE.length],
-        }));
+      return buildDonutSlices(Array.from(grouped.entries()), DONUT_PALETTE, { maxVisible: 8 });
     }
 
     const grouped = new Map<string, number>();
@@ -169,17 +181,13 @@ export function OverviewView({
       if (tx.type !== 'expense') continue;
       grouped.set(tx.category, (grouped.get(tx.category) ?? 0) + tx.amount);
     }
-    const total = Array.from(grouped.values()).reduce((s, v) => s + v, 0);
-    return Array.from(grouped.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([name, value], index) => ({
-        name,
-        value,
-        percent: total > 0 ? (value / total) * 100 : 0,
-        color: DONUT_PALETTE[index % DONUT_PALETTE.length],
-      }));
+    return buildDonutSlices(Array.from(grouped.entries()), DONUT_PALETTE, { maxVisible: 6 });
   }, [accounts, transactions, donutMode]);
+
+  const donutTotal = useMemo(
+    () => donutData.reduce((sum, item) => sum + item.value, 0),
+    [donutData]
+  );
 
   const recentTransactions = useMemo(() => {
     return [...transactions]
@@ -191,8 +199,17 @@ export function OverviewView({
   const checkingSpark = useMemo(() => filteredHistory.map((h) => h.checkingTotal), [filteredHistory]);
   const savingsSpark = useMemo(() => filteredHistory.map((h) => h.savingsTotal), [filteredHistory]);
   const investSpark = useMemo(() => filteredHistory.map((h) => h.investmentTotal), [filteredHistory]);
-
   const primaryChecking = accounts.find((a) => a.type === 'checking' || a.type === 'wallet');
+  const chartCopy =
+    chartMode === 'cashflow'
+      ? {
+          title: 'Receitas vs. Despesas',
+          subtitle: 'Fluxo de caixa do período selecionado',
+        }
+      : {
+          title: 'Patrimônio consolidado',
+          subtitle: 'Evolução do patrimônio total',
+        };
 
   return (
     <div className="space-y-5 animate-fade-slide">
@@ -262,10 +279,9 @@ export function OverviewView({
         <section className="xl:col-span-8 bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6 flex flex-col">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
             <div>
-              <p className="text-[12.5px] text-[#8FA19B] mb-1">
-                {chartMode === 'cashflow'
-                  ? 'Patrimônio consolidado'
-                  : 'Evolução do patrimônio total'}
+              <p className="text-[13px] font-semibold text-[#F2F7F5]">{chartCopy.title}</p>
+              <p className="text-[12.5px] text-[#8FA19B] mt-0.5 mb-2">
+                {chartCopy.subtitle}
                 {connectedCount > 0 && (
                   <span className="text-[#16C784]">
                     {' · '}
@@ -279,12 +295,22 @@ export function OverviewView({
               </p>
               <div className="flex flex-wrap items-baseline gap-3">
                 <h2 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[#F2F7F5] tabular-nums leading-none">
-                  {formatBRL(summary.totalNetWorth, hideBalances)}
+                  {chartMode === 'cashflow'
+                    ? formatBRL(periodNet, hideBalances)
+                    : formatBRL(summary.totalNetWorth, hideBalances)}
                 </h2>
-                <span className="text-[12.5px] text-[#16C784] font-medium tabular-nums">
-                  {netWorthDelta >= 0 ? '+' : ''}
-                  {formatBRL(netWorthDelta, hideBalances)} ({formatPercent(netWorthDeltaPct)}) no mês
-                </span>
+                {chartMode === 'cashflow' ? (
+                  <span className="text-[12.5px] text-[#B4C5BF] font-medium tabular-nums">
+                    Receitas {formatBRL(periodIncome, hideBalances)}
+                    <span aria-hidden="true"> · </span>
+                    Despesas {formatBRL(periodExpense, hideBalances)}
+                  </span>
+                ) : (
+                  <span className="text-[12.5px] text-[#16C784] font-medium tabular-nums">
+                    {netWorthDelta >= 0 ? '+' : ''}
+                    {formatBRL(netWorthDelta, hideBalances)} ({formatPercent(netWorthDeltaPct)}) no mês
+                  </span>
+                )}
               </div>
             </div>
 
@@ -317,7 +343,7 @@ export function OverviewView({
           <div className="w-full h-[250px] sm:h-[285px] min-h-[240px]">
             <ResponsiveContainer width="100%" height="100%">
               {chartMode === 'cashflow' ? (
-                <AreaChart data={filteredHistory} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
+                <AreaChart data={filteredHistory} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
                   <defs>
                     <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#16C784" stopOpacity={0.42} />
@@ -333,15 +359,15 @@ export function OverviewView({
                     dataKey="label"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#7B8E88', fontSize: 12 }}
+                    tick={{ fill: '#9AADA6', fontSize: 12 }}
                     dy={8}
                   />
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#7B8E88', fontSize: 12 }}
+                    tick={{ fill: '#9AADA6', fontSize: 12 }}
                     tickFormatter={(v) => (hideBalances ? '•••' : formatCompactBRL(Number(v)))}
-                    width={72}
+                    width={78}
                   />
                   <Tooltip
                     cursor={{ stroke: '#2F3F39', strokeWidth: 1 }}
@@ -389,7 +415,7 @@ export function OverviewView({
                   />
                 </AreaChart>
               ) : (
-                <AreaChart data={filteredHistory} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
+                <AreaChart data={filteredHistory} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
                   <defs>
                     <linearGradient id="netWorthGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#16C784" stopOpacity={0.48} />
@@ -401,15 +427,15 @@ export function OverviewView({
                     dataKey="label"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#7B8E88', fontSize: 12 }}
+                    tick={{ fill: '#9AADA6', fontSize: 12 }}
                     dy={8}
                   />
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#7B8E88', fontSize: 12 }}
+                    tick={{ fill: '#9AADA6', fontSize: 12 }}
                     tickFormatter={(v) => (hideBalances ? '•••' : formatCompactBRL(Number(v)))}
-                    width={72}
+                    width={78}
                   />
                   <Tooltip
                     cursor={{ stroke: '#2F3F39', strokeWidth: 1 }}
@@ -454,7 +480,8 @@ export function OverviewView({
             ) : (
               <span className="inline-flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#16C784]" aria-hidden="true" />
-                Patrimônio líquido acumulado ({summary.includedCount} contas)
+                Patrimônio líquido acumulado ({summary.bankCount}{' '}
+                {summary.bankCount === 1 ? 'banco' : 'bancos'} · {accountCountLabel(summary.includedCount)})
               </span>
             )}
           </div>
@@ -463,7 +490,13 @@ export function OverviewView({
         {/* Right: Signature Emerald Gradient Account Balance Cards */}
         <section className="xl:col-span-4 bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6 flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="text-[16px] font-semibold text-[#F2F7F5]">Saldos das Contas</h2>
+            <div>
+              <h2 className="text-[16px] font-semibold text-[#F2F7F5]">Saldos das Contas</h2>
+              <p className="text-[12px] text-[#9AADA6] mt-0.5">
+                {summary.bankCount} {summary.bankCount === 1 ? 'banco' : 'bancos'} ·{' '}
+                {accountCountLabel(summary.includedCount)}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('accounts', 'all')}
@@ -484,12 +517,31 @@ export function OverviewView({
                 <p className="text-[13px] text-[#A2B6AF] group-hover:text-[#D8E7E1] transition-colors truncate">
                   Conta Corrente
                 </p>
+                <p className="text-[12px] text-[#9AADA6] mt-0.5">{accountCountLabel(summary.checkingCount)}</p>
                 <p className="text-[22px] sm:text-[23px] font-bold text-[#F2F7F5] tabular-nums tracking-tight mt-1">
-                  {formatBRL(summary.checkingTotal, hideBalances)}
+                  {formatBRL(summary.checkingOnlyTotal, hideBalances)}
                 </p>
               </div>
               <Sparkline id="checking" data={checkingSpark} color="#16C784" />
             </button>
+
+            {summary.walletCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigate('accounts', 'wallet')}
+                className="balance-card-gradient rounded-xl p-4 flex items-center justify-between gap-3 text-left transition-colors duration-150 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16C784]/60"
+              >
+                <div className="min-w-0">
+                  <p className="text-[13px] text-[#A2B6AF] group-hover:text-[#D8E7E1] transition-colors truncate">
+                    Carteira Digital
+                  </p>
+                  <p className="text-[12px] text-[#9AADA6] mt-0.5">{accountCountLabel(summary.walletCount)}</p>
+                  <p className="text-[22px] sm:text-[23px] font-bold text-[#F2F7F5] tabular-nums tracking-tight mt-1">
+                    {formatBRL(summary.walletTotal, hideBalances)}
+                  </p>
+              </div>
+            </button>
+            )}
 
             <button
               type="button"
@@ -500,6 +552,7 @@ export function OverviewView({
                 <p className="text-[13px] text-[#A2B6AF] group-hover:text-[#D8E7E1] transition-colors truncate">
                   Poupança
                 </p>
+                <p className="text-[12px] text-[#9AADA6] mt-0.5">{accountCountLabel(summary.savingsCount)}</p>
                 <p className="text-[22px] sm:text-[23px] font-bold text-[#F2F7F5] tabular-nums tracking-tight mt-1">
                   {formatBRL(summary.savingsTotal, hideBalances)}
                 </p>
@@ -516,6 +569,7 @@ export function OverviewView({
                 <p className="text-[13px] text-[#A2B6AF] group-hover:text-[#D8E7E1] transition-colors truncate">
                   Investimentos
                 </p>
+                <p className="text-[12px] text-[#9AADA6] mt-0.5">{accountCountLabel(summary.investmentCount)}</p>
                 <p className="text-[22px] sm:text-[23px] font-bold text-[#F2F7F5] tabular-nums tracking-tight mt-1">
                   {formatBRL(summary.investmentTotal, hideBalances)}
                 </p>
@@ -531,9 +585,17 @@ export function OverviewView({
         {/* Left: Donut Card */}
         <section className="xl:col-span-5 bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6 flex flex-col">
           <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="text-[16px] font-semibold text-[#F2F7F5]">
-              {donutMode === 'categories' ? 'Categorias de Gastos' : 'Distribuição por Banco'}
-            </h2>
+            <div>
+              <h2 className="text-[16px] font-semibold text-[#F2F7F5]">
+                {donutMode === 'categories' ? 'Categorias de Gastos' : 'Distribuição por Banco'}
+              </h2>
+              {donutMode === 'banks' && (
+                <p className="text-[12px] text-[#9AADA6] mt-0.5">
+                  {summary.bankCount} {summary.bankCount === 1 ? 'banco' : 'bancos'} ·{' '}
+                  {accountCountLabel(summary.includedCount)} incluídas
+                </p>
+              )}
+            </div>
             <div className="inline-flex items-center p-0.5 rounded-lg bg-[#101413] border border-[#202826]">
               <button
                 type="button"
@@ -573,7 +635,7 @@ export function OverviewView({
             </div>
           ) : (
             <div className="flex flex-col flex-1 justify-between">
-              <div className="w-full h-[215px]">
+              <div className="relative w-full h-[215px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -608,13 +670,23 @@ export function OverviewView({
                     />
                   </PieChart>
                 </ResponsiveContainer>
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div className="text-center px-3">
+                    <p className="text-[11px] text-[#9AADA6]">
+                      {donutMode === 'categories' ? 'Total gasto' : 'Patrimônio'}
+                    </p>
+                    <p className="text-[14px] font-semibold text-[#F2F7F5] tabular-nums mt-0.5">
+                      {formatBRL(donutTotal, hideBalances)}
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <div className="mt-4 space-y-2.5">
                 {donutData.map((item) => (
                   <div
                     key={item.name}
-                    className="flex items-center justify-between text-[13.5px] py-0.5"
+                    className="flex items-center justify-between gap-3 text-[13.5px] py-0.5"
                   >
                     <span className="flex items-center gap-2.5 text-[#C5D5CF] truncate pr-3">
                       <span
@@ -624,8 +696,9 @@ export function OverviewView({
                       />
                       <span className="truncate">{item.name}</span>
                     </span>
-                    <span className="text-[#F2F7F5] font-medium tabular-nums shrink-0">
-                      {formatPercent(item.percent, 2)}
+                    <span className="text-[#F2F7F5] font-medium tabular-nums shrink-0 text-right">
+                      {formatBRL(item.value, hideBalances)}
+                      <span className="text-[#9AADA6] font-normal"> · {formatPercent(item.percent, 2)}</span>
                     </span>
                   </div>
                 ))}
@@ -662,13 +735,6 @@ export function OverviewView({
               {recentTransactions.map((tx) => {
                 const account = accountMap.get(tx.accountId);
                 const bankName = account ? account.nickname : 'Conta removida';
-                const sign = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '';
-                const valueColor =
-                  tx.type === 'income'
-                    ? 'text-[#16C784]'
-                    : tx.type === 'saving'
-                      ? 'text-[#22B8CF]'
-                      : 'text-[#E67C7C]';
 
                 return (
                   <button
@@ -693,10 +759,18 @@ export function OverviewView({
                       </div>
                     </div>
 
-                    <span className={`text-[14px] font-semibold tabular-nums shrink-0 ${valueColor}`}>
-                      {sign}
-                      {formatBRL(tx.amount, hideBalances)}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      {tx.type === 'saving' && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#10282E] border border-[#1F5560] text-[10.5px] font-semibold text-[#5ED4E6]">
+                          Aporte
+                        </span>
+                      )}
+                      <span className={`text-[14px] font-semibold tabular-nums ${transactionAmountClass(tx.type)}`}>
+                        {transactionAmountPrefix(tx.type)}
+                        {formatBRL(tx.amount, hideBalances)}
+                      </span>
+                      <span className="sr-only">{transactionKindLabel(tx.type)}</span>
+                    </div>
                   </button>
                 );
               })}
