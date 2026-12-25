@@ -42,7 +42,7 @@ interface ConnectionsViewProps {
   ownerId: string;
   onNotify: (message: string) => void;
   onConnectionsChanged?: (connections: OpenFinanceConnectionRecord[]) => void;
-  onSyncData?: (payload: { accounts: BankAccount[]; transactions: Transaction[] }) => void;
+  onSyncData?: (payload: { accounts: BankAccount[]; creditCards?: import('../domain/models.ts').CreditCard[]; transactions: Transaction[] }) => void;
 }
 
 export function ConnectionsView({
@@ -301,6 +301,7 @@ export function ConnectionsView({
 
       onSyncData?.({
         accounts: result.accounts,
+        creditCards: result.creditCards,
         transactions: result.transactions,
       });
 

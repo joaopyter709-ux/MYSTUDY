@@ -3,6 +3,7 @@ import { CheckCircle2, Database, Eye, EyeOff, Lock, LogIn, Moon, Sun, TrendingUp
 import type {
   AccountType,
   BankAccount,
+  CreditCard,
   FinanceDataset,
   BillKind,
   NavigationTab,
@@ -14,6 +15,14 @@ import type {
   TransactionType,
 } from './domain/models.ts';
 import {
+  applyBillPayment,
+  applyCardPurchase,
+  applyStatementPayment,
+  applyTransfer,
+  booksFromDataset,
+  computeCardSummary,
+} from './utils/financeEngine.ts';
+import {
   buildInitialMockDataset,
   clearFinanceDataset,
   loadFinanceDataset,
@@ -23,12 +32,17 @@ import { useFirebaseAuth } from './lib/firebaseAuthContext.tsx';
 import {
   createBankAccountDoc,
   createBillDoc,
+  createCardInstallmentDoc,
+  createCardPurchaseDoc,
+  createCreditCardDoc,
   createGoalDoc,
   createTransactionDoc,
   deleteBankAccountDoc,
   deleteBillDoc,
   deleteGoalDoc,
   deleteTransactionDoc,
+  updateCardInstallmentDoc,
+  updateCreditCardDoc,
   loadOpenFinanceConnections,
   loadUserFinanceDataset,
   saveUserPreferences,
@@ -60,6 +74,9 @@ import { TransactionModal } from './components/TransactionModal.tsx';
 import { GoalModal } from './components/GoalModal.tsx';
 import { BillModal } from './components/BillModal.tsx';
 import { WealthView } from './components/WealthView.tsx';
+import { CreditCardModal } from './components/CreditCardModal.tsx';
+import { CardPurchaseModal } from './components/CardPurchaseModal.tsx';
+import { PayStatementModal } from './components/PayStatementModal.tsx';
 
 const PAGE_TITLES: Record<NavigationTab, string> = {
   overview: 'Visão Geral',
@@ -113,6 +130,13 @@ export default function App() {
     editing: PayableBill | null;
   }>({ open: false, editing: null });
 
+  const [cardModalState, setCardModalState] = useState<{
+    open: boolean;
+    editing: CreditCard | null;
+  }>({ open: false, editing: null });
+  const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  const [payStatementCard, setPayStatementCard] = useState<CreditCard | null>(null);
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [inactivityMinutes, setInactivityMinutes] = useState<number>(15);
   const [isScreenLocked, setIsScreenLocked] = useState<boolean>(false);
@@ -149,15 +173,24 @@ export default function App() {
   const mergeSyncedData = useCallback(
     ({
       accounts: syncedAccounts,
+      creditCards: syncedCards = [],
       transactions: syncedTransactions,
     }: {
       accounts: BankAccount[];
+      creditCards?: CreditCard[];
       transactions: Transaction[];
     }) => {
       setDataset((prev) => {
         const accountMap = new Map(prev.accounts.map((a) => [a.id, a]));
         // Always overwrite with authoritative balance from provider and re-add deleted accounts.
         for (const acc of syncedAccounts) accountMap.set(acc.id, acc);
+        for (const card of syncedCards) accountMap.delete(card.id);
+
+        const cardMap = new Map((prev.creditCards ?? []).map((card) => [card.id, card]));
+        for (const card of syncedCards) {
+          const existing = cardMap.get(card.id);
+          cardMap.set(card.id, existing ? { ...existing, ...card, creditLimit: existing.creditLimit || card.creditLimit } : card);
+        }
 
         const txMap = new Map(prev.transactions.map((t) => [t.id, t]));
         for (const tx of syncedTransactions) {
@@ -167,6 +200,7 @@ export default function App() {
         return {
           ...prev,
           accounts: Array.from(accountMap.values()),
+          creditCards: Array.from(cardMap.values()),
           transactions: Array.from(txMap.values()).sort((a, b) => b.date.localeCompare(a.date)),
         };
       });
@@ -210,9 +244,10 @@ export default function App() {
         });
 
         setConnections(result.connections);
-        if (result.accounts.length > 0 || result.transactions.length > 0) {
+        if (result.accounts.length > 0 || result.transactions.length > 0 || result.creditCards.length > 0) {
           mergeSyncedData({
             accounts: result.accounts,
+            creditCards: result.creditCards,
             transactions: result.transactions,
           });
         }
@@ -532,6 +567,7 @@ export default function App() {
     date: string;
     notes?: string;
     applyToBalance: boolean;
+    transferToAccountId?: string;
   }) => {
     const now = new Date().toISOString();
     const ownerId = user?.uid ?? dataset.ownerId;
@@ -555,6 +591,33 @@ export default function App() {
         if (user?.uid) {
           void updateTransactionDoc(user.uid, updated).catch(() => {});
         }
+      }
+    } else if (payload.type === 'transfer' && payload.transferToAccountId) {
+      try {
+        const next = applyTransfer(booksFromDataset(dataset), {
+          fromAccountId: payload.accountId,
+          toAccountId: payload.transferToAccountId,
+          amount: payload.amount,
+          date: payload.date,
+          description: payload.description,
+          createId,
+        });
+        setDataset((prev) => ({
+          ...prev,
+          accounts: next.accounts,
+          transactions: next.transactions,
+        }));
+        if (user?.uid) {
+          const created = next.transactions.slice(0, 2);
+          for (const tx of created) void createTransactionDoc(user.uid, tx).catch(() => {});
+          const from = next.accounts.find((acc) => acc.id === payload.accountId);
+          const to = next.accounts.find((acc) => acc.id === payload.transferToAccountId);
+          if (from) void updateAccountBalanceDoc(user.uid, from.id, from.balance, from.lastUpdatedAt).catch(() => {});
+          if (to) void updateAccountBalanceDoc(user.uid, to.id, to.balance, to.lastUpdatedAt).catch(() => {});
+        }
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Não foi possível transferir.');
+        return;
       }
     } else {
       const newTx: Transaction = {
@@ -737,21 +800,148 @@ export default function App() {
   const handleMarkBillPaid = (billId: string) => {
     const existing = dataset.bills.find((bill) => bill.id === billId);
     if (!existing || existing.status === 'paid') return;
-    const updated: PayableBill = {
-      ...existing,
-      status: 'paid',
-      paidAt: todayISODate(),
-    };
-    setDataset((prev) => ({
-      ...prev,
-      bills: prev.bills.map((bill) => (bill.id === billId ? updated : bill)),
-    }));
-    if (user?.uid) {
-      void updateBillDoc(user.uid, updated).catch(() =>
-        showToast('Não foi possível marcar a conta como paga.')
-      );
+    try {
+      const next = applyBillPayment(booksFromDataset(dataset), {
+        billId,
+        createId,
+      });
+      setDataset((prev) => ({
+        ...prev,
+        accounts: next.accounts,
+        transactions: next.transactions,
+        bills: next.bills,
+      }));
+      if (user?.uid) {
+        const paid = next.bills.find((bill) => bill.id === billId);
+        if (paid) void updateBillDoc(user.uid, paid).catch(() => {});
+        const newTx = next.transactions[0];
+        if (newTx && newTx.id !== dataset.transactions[0]?.id) {
+          void createTransactionDoc(user.uid, newTx).catch(() => {});
+        }
+        if (existing.accountId) {
+          const acc = next.accounts.find((item) => item.id === existing.accountId);
+          if (acc) void updateAccountBalanceDoc(user.uid, acc.id, acc.balance, acc.lastUpdatedAt).catch(() => {});
+        }
+      }
+      showToast('Conta paga e saldos atualizados.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Não foi possível pagar a conta.');
     }
-    showToast('Conta marcada como paga.');
+  };
+
+  const handleSaveCard = (payload: {
+    id?: string;
+    institutionId: string;
+    nickname: string;
+    creditLimit: number;
+    closingDay: number;
+    dueDay: number;
+    paymentAccountId?: string;
+    notes?: string;
+  }) => {
+    const now = new Date().toISOString();
+    const ownerId = user?.uid ?? dataset.ownerId;
+    if (payload.id) {
+      const existing = (dataset.creditCards ?? []).find((card) => card.id === payload.id);
+      if (!existing) return;
+      const updated: CreditCard = { ...existing, ...payload, lastUpdatedAt: now };
+      setDataset((prev) => ({
+        ...prev,
+        creditCards: (prev.creditCards ?? []).map((card) => (card.id === payload.id ? updated : card)),
+      }));
+      if (user?.uid) void updateCreditCardDoc(user.uid, updated).catch(() => {});
+    } else {
+      const created: CreditCard = {
+        id: createId('card'),
+        ownerId,
+        institutionId: payload.institutionId,
+        nickname: payload.nickname,
+        creditLimit: payload.creditLimit,
+        closingDay: payload.closingDay,
+        dueDay: payload.dueDay,
+        paymentAccountId: payload.paymentAccountId,
+        syncSource: 'manual',
+        lastUpdatedAt: now,
+        notes: payload.notes,
+      };
+      setDataset((prev) => ({ ...prev, creditCards: [created, ...(prev.creditCards ?? [])] }));
+      if (user?.uid) void createCreditCardDoc(user.uid, created).catch(() => {});
+    }
+    setCardModalState({ open: false, editing: null });
+    showToast(payload.id ? 'Cartão atualizado.' : 'Cartão cadastrado.');
+  };
+
+  const handleSaveCardPurchase = (payload: {
+    cardId: string;
+    description: string;
+    amount: number;
+    installments: number;
+    date: string;
+    category: TransactionCategory;
+    notes?: string;
+  }) => {
+    try {
+      const next = applyCardPurchase(booksFromDataset(dataset), { ...payload, createId });
+      const purchase = next.cardPurchases[0];
+      const createdInstallments = next.cardInstallments.filter((item) => item.purchaseId === purchase?.id);
+      setDataset((prev) => ({
+        ...prev,
+        cardPurchases: next.cardPurchases,
+        cardInstallments: next.cardInstallments,
+        creditCards: next.creditCards,
+      }));
+      if (user?.uid && purchase) {
+        void createCardPurchaseDoc(user.uid, purchase).catch(() => {});
+        for (const installment of createdInstallments) {
+          void createCardInstallmentDoc(user.uid, installment).catch(() => {});
+        }
+      }
+      setPurchaseModalOpen(false);
+      showToast('Compra no cartão registrada.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Não foi possível registrar a compra.');
+    }
+  };
+
+  const handlePayStatement = (accountId: string) => {
+    if (!payStatementCard) return;
+    try {
+      const next = applyStatementPayment(booksFromDataset(dataset), {
+        cardId: payStatementCard.id,
+        accountId,
+        createId,
+      });
+      setDataset((prev) => ({
+        ...prev,
+        accounts: next.accounts,
+        transactions: next.transactions,
+        cardInstallments: next.cardInstallments,
+        creditCards: next.creditCards,
+        bills: next.bills,
+      }));
+      if (user?.uid) {
+        const acc = next.accounts.find((item) => item.id === accountId);
+        if (acc) void updateAccountBalanceDoc(user.uid, acc.id, acc.balance, acc.lastUpdatedAt).catch(() => {});
+        const tx = next.transactions[0];
+        if (tx) void createTransactionDoc(user.uid, tx).catch(() => {});
+        for (const installment of next.cardInstallments) {
+          const previous = (dataset.cardInstallments ?? []).find((item) => item.id === installment.id);
+          if (previous && previous.status !== installment.status) {
+            void updateCardInstallmentDoc(user.uid, installment).catch(() => {});
+          }
+        }
+        const card = next.creditCards.find((item) => item.id === payStatementCard.id);
+        if (card) void updateCreditCardDoc(user.uid, card).catch(() => {});
+        for (const bill of next.bills) {
+          const previous = dataset.bills.find((item) => item.id === bill.id);
+          if (previous && previous.status !== bill.status) void updateBillDoc(user.uid, bill).catch(() => {});
+        }
+      }
+      setPayStatementCard(null);
+      showToast('Fatura paga e indicadores atualizados.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Não foi possível pagar a fatura.');
+    }
   };
 
   const handleDeleteBill = (billId: string) => {
@@ -813,6 +1003,9 @@ export default function App() {
             transactions: [],
             savingsGoals: [],
             bills: [],
+            creditCards: [],
+            cardPurchases: [],
+            cardInstallments: [],
             history: [],
           }));
           showToast('Dados removidos do banco de dados.');
@@ -958,6 +1151,9 @@ export default function App() {
               accounts={dataset.accounts}
               transactions={dataset.transactions}
               bills={dataset.bills ?? []}
+              creditCards={dataset.creditCards ?? []}
+              cardPurchases={dataset.cardPurchases ?? []}
+              cardInstallments={dataset.cardInstallments ?? []}
               history={dataset.history}
               period={dataset.preferences.defaultPeriod}
               hideBalances={dataset.preferences.hideBalances}
@@ -974,6 +1170,10 @@ export default function App() {
                 setTxModalState({ open: true, editing: tx, defaultType: tx.type })
               }
               onQuickUpdateBalance={(account) => setBalanceModalAccount(account)}
+              onAddCard={() => setCardModalState({ open: true, editing: null })}
+              onAddCardPurchase={() => setPurchaseModalOpen(true)}
+              onPayStatement={(card) => setPayStatementCard(card)}
+              onEditCard={(card) => setCardModalState({ open: true, editing: card })}
             />
           )}
 
@@ -1022,11 +1222,18 @@ export default function App() {
             <WealthView
               accounts={dataset.accounts}
               bills={dataset.bills ?? []}
+              creditCards={dataset.creditCards ?? []}
+              cardPurchases={dataset.cardPurchases ?? []}
+              cardInstallments={dataset.cardInstallments ?? []}
               hideBalances={dataset.preferences.hideBalances}
               onAddBill={() => setBillModalState({ open: true, editing: null })}
               onEditBill={(bill) => setBillModalState({ open: true, editing: bill })}
               onMarkBillPaid={handleMarkBillPaid}
               onDeleteBill={handleDeleteBill}
+              onAddCard={() => setCardModalState({ open: true, editing: null })}
+              onAddCardPurchase={() => setPurchaseModalOpen(true)}
+              onPayStatement={(card) => setPayStatementCard(card)}
+              onEditCard={(card) => setCardModalState({ open: true, editing: card })}
             />
           )}
 
@@ -1102,6 +1309,37 @@ export default function App() {
           initialBill={billModalState.editing}
           onClose={() => setBillModalState({ open: false, editing: null })}
           onSave={handleSaveBill}
+        />
+      )}
+
+      {cardModalState.open && (
+        <CreditCardModal
+          accounts={dataset.accounts}
+          initialCard={cardModalState.editing}
+          onClose={() => setCardModalState({ open: false, editing: null })}
+          onSave={handleSaveCard}
+        />
+      )}
+
+      {purchaseModalOpen && (
+        <CardPurchaseModal
+          cards={dataset.creditCards ?? []}
+          onClose={() => setPurchaseModalOpen(false)}
+          onSave={handleSaveCardPurchase}
+        />
+      )}
+
+      {payStatementCard && (
+        <PayStatementModal
+          card={payStatementCard}
+          accounts={dataset.accounts}
+          amount={
+            computeCardSummary(payStatementCard, dataset.cardPurchases ?? [], dataset.cardInstallments ?? []).openStatements[0]?.amount
+            ?? computeCardSummary(payStatementCard, dataset.cardPurchases ?? [], dataset.cardInstallments ?? []).currentStatement
+          }
+          hideBalances={dataset.preferences.hideBalances}
+          onClose={() => setPayStatementCard(null)}
+          onConfirm={handlePayStatement}
         />
       )}
 

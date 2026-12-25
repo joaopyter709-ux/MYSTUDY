@@ -82,7 +82,7 @@ export function TransactionsView({
     for (const tx of filteredTransactions) {
       if (tx.type === 'income') income += tx.amount;
       else if (tx.type === 'expense') expense += tx.amount;
-      else saving += tx.amount;
+      else if (tx.type === 'saving') saving += tx.amount;
     }
     return { income, expense, saving, net: income - expense };
   }, [filteredTransactions]);
@@ -127,6 +127,7 @@ export function TransactionsView({
                 { id: 'income', label: 'Receitas' },
                 { id: 'expense', label: 'Despesas' },
                 { id: 'saving', label: 'Economias' },
+                { id: 'transfer', label: 'Transferências' },
               ] as const).map((opt) => (
                 <button
                   key={opt.id}

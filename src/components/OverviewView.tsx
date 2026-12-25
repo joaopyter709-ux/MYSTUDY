@@ -15,6 +15,9 @@ import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
 import type {
   AccountType,
   BankAccount,
+  CardInstallment,
+  CardPurchase,
+  CreditCard,
   HistoricalSnapshot,
   NavigationTab,
   PayableBill,
@@ -22,6 +25,7 @@ import type {
   Transaction,
   TransactionType,
 } from '../domain/models.ts';
+import { CreditCardsPanel } from './CreditCardsPanel.tsx';
 import { getInstitutionById } from '../data/institutions.ts';
 import { computeNetWorthSummary } from '../data/mockRepository.ts';
 import { buildDonutSlices } from '../utils/donut.ts';
@@ -43,6 +47,9 @@ interface OverviewViewProps {
   accounts: BankAccount[];
   transactions: Transaction[];
   bills: PayableBill[];
+  creditCards: CreditCard[];
+  cardPurchases: CardPurchase[];
+  cardInstallments: CardInstallment[];
   history: HistoricalSnapshot[];
   period: PeriodFilter;
   hideBalances: boolean;
@@ -55,6 +62,10 @@ interface OverviewViewProps {
   onOpenNewTransaction: (defaultType?: TransactionType) => void;
   onOpenEditTransaction: (tx: Transaction) => void;
   onQuickUpdateBalance: (account: BankAccount) => void;
+  onAddCard: () => void;
+  onAddCardPurchase: () => void;
+  onPayStatement: (card: CreditCard) => void;
+  onEditCard: (card: CreditCard) => void;
 }
 
 const DONUT_PALETTE = [
@@ -104,6 +115,9 @@ export function OverviewView({
   accounts,
   transactions,
   bills,
+  creditCards,
+  cardPurchases,
+  cardInstallments,
   history,
   period,
   hideBalances,
@@ -116,13 +130,20 @@ export function OverviewView({
   onOpenNewTransaction,
   onOpenEditTransaction,
   onQuickUpdateBalance,
+  onAddCard,
+  onAddCardPurchase,
+  onPayStatement,
+  onEditCard,
 }: OverviewViewProps) {
   const [chartMode, setChartMode] = useState<'cashflow' | 'networth'>('cashflow');
   const [donutMode, setDonutMode] = useState<'categories' | 'banks'>('categories');
   const [txFilter, setTxFilter] = useState<'all' | TransactionType>('all');
 
   const summary = useMemo(() => computeNetWorthSummary(accounts), [accounts]);
-  const wealth = useMemo(() => computeWealthSummary(accounts, bills), [accounts, bills]);
+  const wealth = useMemo(
+    () => computeWealthSummary(accounts, bills, creditCards, cardPurchases, cardInstallments),
+    [accounts, bills, creditCards, cardPurchases, cardInstallments]
+  );
 
   const filteredHistory = useMemo(() => {
     const base = history.map((item, idx) => {
@@ -186,8 +207,11 @@ export function OverviewView({
       if (tx.type !== 'expense') continue;
       grouped.set(tx.category, (grouped.get(tx.category) ?? 0) + tx.amount);
     }
+    for (const purchase of cardPurchases) {
+      grouped.set(purchase.category, (grouped.get(purchase.category) ?? 0) + purchase.amount);
+    }
     return buildDonutSlices(Array.from(grouped.entries()), DONUT_PALETTE, { maxVisible: 6 });
-  }, [accounts, transactions, donutMode]);
+  }, [accounts, transactions, cardPurchases, donutMode]);
 
   const donutTotal = useMemo(
     () => donutData.reduce((sum, item) => sum + item.value, 0),
@@ -195,11 +219,23 @@ export function OverviewView({
   );
 
   const recentTransactions = useMemo(() => {
-    return [...transactions]
+    const purchaseTx: Transaction[] = cardPurchases.map((purchase) => ({
+      id: purchase.id,
+      ownerId: purchase.ownerId,
+      accountId: purchase.cardId,
+      type: 'expense',
+      category: purchase.category,
+      description: `${purchase.description}${purchase.installments > 1 ? ` · ${purchase.installments}x` : ''} · cartão`,
+      amount: purchase.amount,
+      date: purchase.date,
+      createdAt: purchase.createdAt,
+      source: 'manual',
+    }));
+    return [...transactions, ...purchaseTx]
       .filter((tx) => (txFilter === 'all' ? true : tx.type === txFilter))
       .sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : b.createdAt.localeCompare(a.createdAt)))
       .slice(0, 7);
-  }, [transactions, txFilter]);
+  }, [transactions, cardPurchases, txFilter]);
 
   const checkingSpark = useMemo(() => filteredHistory.map((h) => h.checkingTotal), [filteredHistory]);
   const savingsSpark = useMemo(() => filteredHistory.map((h) => h.savingsTotal), [filteredHistory]);
@@ -212,8 +248,8 @@ export function OverviewView({
           subtitle: 'Fluxo de caixa do período selecionado',
         }
       : {
-          title: 'Patrimônio líquido',
-          subtitle: 'Ativos menos contas a pagar',
+          title: 'Patrimônio líquido ajustado',
+          subtitle: 'Patrimônio positivo menos compromissos pendentes',
         };
 
   return (
@@ -278,48 +314,62 @@ export function OverviewView({
         </div>
       </div>
 
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <button
-          type="button"
-          onClick={() => onNavigate('wealth')}
-          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
-        >
-          <p className="text-[12px] text-[#9AADA6]">Patrimônio ativo</p>
-          <p className="text-[18px] sm:text-[20px] font-bold text-[#F2F7F5] tabular-nums mt-1">
-            {formatBRL(wealth.activeAssets, hideBalances)}
-          </p>
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <button type="button" onClick={() => onNavigate('wealth')} className="balance-card-gradient rounded-2xl p-4 text-left cursor-pointer">
+          <p className="text-[12px] text-[#9AADA6]">Patrimônio positivo</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#F2F7F5] tabular-nums mt-1">{formatBRL(wealth.positiveWealth, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Dinheiro real em contas, Pix e carteiras</p>
         </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('wealth')}
-          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
-        >
-          <p className="text-[12px] text-[#9AADA6]">A pagar</p>
-          <p className="text-[18px] sm:text-[20px] font-bold text-[#E67C7C] tabular-nums mt-1">
-            {formatBRL(wealth.liabilitiesTotal, hideBalances)}
-          </p>
+        <button type="button" onClick={() => onNavigate('wealth')} className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] cursor-pointer">
+          <p className="text-[12px] text-[#9AADA6]">Patrimônio líquido ajustado</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#16C784] tabular-nums mt-1">{formatBRL(wealth.adjustedNetWorth, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Positivo menos dívidas e compromissos</p>
         </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('wealth')}
-          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
-        >
-          <p className="text-[12px] text-[#9AADA6]">Saldo líquido em conta</p>
-          <p className="text-[18px] sm:text-[20px] font-bold text-[#22B8CF] tabular-nums mt-1">
-            {formatBRL(wealth.liquidFree, hideBalances)}
-          </p>
+        <button type="button" onClick={() => onNavigate('wealth')} className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] cursor-pointer">
+          <p className="text-[12px] text-[#9AADA6]">Dinheiro livre para gastar</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#22B8CF] tabular-nums mt-1">{formatBRL(wealth.freeToSpend, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Após contas e faturas próximas</p>
         </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('wealth')}
-          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
-        >
-          <p className="text-[12px] text-[#9AADA6]">Patrimônio líquido</p>
-          <p className="text-[18px] sm:text-[20px] font-bold text-[#16C784] tabular-nums mt-1">
-            {formatBRL(wealth.netWorth, hideBalances)}
-          </p>
+        <button type="button" onClick={() => onNavigate('wealth')} className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] cursor-pointer">
+          <p className="text-[12px] text-[#9AADA6]">Dívidas e faturas pendentes</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#E67C7C] tabular-nums mt-1">{formatBRL(wealth.snapshot.pendingCommitments, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Cartão, parcelas, empréstimos e contas</p>
         </button>
       </section>
+
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl bg-[#141918] border border-[#202826] p-4">
+          <p className="text-[12px] text-[#9AADA6]">Reservas e investimentos</p>
+          <p className="text-[18px] font-semibold text-[#F2F7F5] tabular-nums mt-1">{formatBRL(wealth.reservedAssets, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Poupança e investimentos, separados do caixa imediato</p>
+        </div>
+        <div className="rounded-2xl bg-[#141918] border border-[#202826] p-4">
+          <p className="text-[12px] text-[#9AADA6]">Gastos no cartão</p>
+          <p className="text-[18px] font-semibold text-[#E67C7C] tabular-nums mt-1">{formatBRL(wealth.snapshot.cardSpendingTotal, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Compras no cartão, fora do patrimônio positivo</p>
+        </div>
+        <div className="rounded-2xl bg-[#141918] border border-[#202826] p-4">
+          <p className="text-[12px] text-[#9AADA6]">Limite disponível do cartão</p>
+          <p className="text-[18px] font-semibold text-[#22B8CF] tabular-nums mt-1">{formatBRL(wealth.cardAvailableLimit, hideBalances)}</p>
+          <p className="text-[11.5px] text-[#9AADA6] mt-1">Não entra no dinheiro livre para gastar</p>
+        </div>
+      </section>
+
+      <CreditCardsPanel
+        cards={creditCards}
+        summaries={wealth.snapshot.cards}
+        hideBalances={hideBalances}
+        cardLimitTotal={wealth.snapshot.cardLimitTotal}
+        cardAvailableLimit={wealth.snapshot.cardAvailableLimit}
+        cardSpendingTotal={wealth.snapshot.cardSpendingTotal}
+        currentCardStatements={wealth.snapshot.currentCardStatements}
+        futureCardInstallments={wealth.snapshot.futureCardInstallments}
+        unpaidInstallmentPurchases={wealth.snapshot.unpaidInstallmentPurchases}
+        onAddCard={onAddCard}
+        onAddPurchase={onAddCardPurchase}
+        onPayStatement={onPayStatement}
+        onEditCard={onEditCard}
+      />
 
       {/* Primary Hero Row: Main Area Chart + Account Balances Stack */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
@@ -345,7 +395,7 @@ export function OverviewView({
                 <h2 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[#F2F7F5] tabular-nums leading-none">
                   {chartMode === 'cashflow'
                     ? formatBRL(periodNet, hideBalances)
-                    : formatBRL(wealth.netWorth, hideBalances)}
+                    : formatBRL(wealth.adjustedNetWorth, hideBalances)}
                 </h2>
                 {chartMode === 'cashflow' ? (
                   <span className="text-[12.5px] text-[#B4C5BF] font-medium tabular-nums">
@@ -758,7 +808,7 @@ export function OverviewView({
         {/* Right: Recent Transactions List */}
         <section className="xl:col-span-7 bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6 flex flex-col">
           <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="text-[16px] font-semibold text-[#F2F7F5]">Movimentações Recentes</h2>
+            <h2 className="text-[16px] font-semibold text-[#F2F7F5]">Histórico de movimentações</h2>
             <div className="flex items-center gap-2">
               <select
                 value={txFilter}
@@ -782,13 +832,16 @@ export function OverviewView({
             <div className="divide-y divide-[#1E2624] flex-1">
               {recentTransactions.map((tx) => {
                 const account = accountMap.get(tx.accountId);
-                const bankName = account ? account.nickname : 'Conta removida';
+                const card = creditCards.find((item) => item.id === tx.accountId);
+                const bankName = account ? account.nickname : card ? card.nickname : 'Conta removida';
 
                 return (
                   <button
                     key={tx.id}
                     type="button"
-                    onClick={() => onOpenEditTransaction(tx)}
+                    onClick={() => {
+                      if (transactions.some((item) => item.id === tx.id)) onOpenEditTransaction(tx);
+                    }}
                     className="w-full py-3 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 text-left hover:bg-[#19211F] transition-colors duration-150 cursor-pointer"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">

@@ -13,7 +13,7 @@ export type AccountType = 'checking' | 'savings' | 'investment' | 'wallet';
 
 export type SyncSource = 'manual' | 'open_finance' | 'statement_import';
 
-export type TransactionType = 'income' | 'expense' | 'saving';
+export type TransactionType = 'income' | 'expense' | 'saving' | 'transfer';
 
 export type TransactionCategory =
   | 'Salário'
@@ -45,6 +45,8 @@ export type NavigationTab =
   | 'settings';
 
 export type BillKind = 'bill' | 'credit_card' | 'debt' | 'expense';
+
+export type CardInstallmentStatus = 'pending' | 'paid';
 
 export type BillStatus = 'pending' | 'paid';
 
@@ -123,9 +125,58 @@ export interface PayableBill {
   kind: BillKind;
   status: BillStatus;
   accountId?: string;
+  cardId?: string;
   paidAt?: string; // YYYY-MM-DD
   notes?: string;
   createdAt: string; // ISO 8601
+}
+
+/**
+ * Credit card product. The credit limit is NEVER an asset and must never be
+ * added to available cash or Patrimônio positivo.
+ */
+export interface CreditCard {
+  id: string;
+  ownerId: string;
+  institutionId: string;
+  customInstitutionName?: string;
+  nickname: string;
+  creditLimit: number;
+  closingDay: number; // 1-28
+  dueDay: number; // 1-28
+  paymentAccountId?: string;
+  /** Open Finance used/owed amount when itemized purchases are not available. */
+  syncedUsedAmount?: number;
+  syncSource: SyncSource;
+  lastUpdatedAt: string;
+  notes?: string;
+}
+
+export interface CardPurchase {
+  id: string;
+  ownerId: string;
+  cardId: string;
+  description: string;
+  amount: number;
+  installments: number;
+  date: string; // YYYY-MM-DD
+  category: TransactionCategory;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface CardInstallment {
+  id: string;
+  ownerId: string;
+  purchaseId: string;
+  cardId: string;
+  installmentNumber: number;
+  installmentCount: number;
+  amount: number;
+  statementMonth: string; // YYYY-MM
+  dueDate: string; // YYYY-MM-DD
+  status: CardInstallmentStatus;
+  paidAt?: string;
 }
 
 export interface HistoricalSnapshot {
@@ -155,6 +206,9 @@ export interface FinanceDataset {
   transactions: Transaction[];
   savingsGoals: SavingsGoal[];
   bills: PayableBill[];
+  creditCards: CreditCard[];
+  cardPurchases: CardPurchase[];
+  cardInstallments: CardInstallment[];
   history: HistoricalSnapshot[];
   preferences: UserPreferences;
   schemaVersion: number;

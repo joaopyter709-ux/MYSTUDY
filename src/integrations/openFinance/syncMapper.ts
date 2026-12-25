@@ -1,5 +1,5 @@
 import { BANK_INSTITUTIONS } from '../../data/institutions.ts';
-import type { AccountType, BankAccount, Transaction, TransactionCategory } from '../../domain/models.ts';
+import type { AccountType, BankAccount, CreditCard, Transaction, TransactionCategory } from '../../domain/models.ts';
 import type { AuthorizedAccountSnapshot, AuthorizedTransactionSnapshot } from './types.ts';
 
 function toSafeFirestoreId(prefix: string, raw: string): string {
@@ -53,8 +53,13 @@ function mapPluggyAccountType(type: string, subtype: string | null): AccountType
   const s = (subtype || '').toUpperCase();
   if (s.includes('SAVING')) return 'savings';
   if (t.includes('INVEST') || s.includes('INVEST')) return 'investment';
-  if (t.includes('CREDIT') || s.includes('CREDIT')) return 'wallet';
   return 'checking';
+}
+
+export function isPluggyCreditAccount(type: string, subtype: string | null): boolean {
+  const t = (type || '').toUpperCase();
+  const s = (subtype || '').toUpperCase();
+  return t.includes('CREDIT') || s.includes('CREDIT');
 }
 
 function mapPluggyCategory(rawCategory: string | null, isIncome: boolean): TransactionCategory {
@@ -104,6 +109,32 @@ export function mapPluggyAccountToDomain(params: {
     syncSource: 'open_finance',
     lastUpdatedAt: snapshot.lastUpdatedAt || new Date().toISOString(),
     notes: clip(`Sincronizado via Pluggy (${connectorName}).`, 280),
+  };
+}
+
+export function mapPluggyCreditCardToDomain(params: {
+  ownerId: string;
+  connectorName: string;
+  snapshot: AuthorizedAccountSnapshot;
+}): CreditCard {
+  const { ownerId, connectorName, snapshot } = params;
+  const detected = detectInstitutionFromName(`${snapshot.name} ${connectorName}`);
+  const used = Number.isFinite(snapshot.balance) ? Math.max(0, Number(snapshot.balance)) : 0;
+  return {
+    id: toSafeFirestoreId('of', snapshot.externalAccountId),
+    ownerId,
+    institutionId: detected.institutionId,
+    ...(detected.customInstitutionName
+      ? { customInstitutionName: detected.customInstitutionName }
+      : {}),
+    nickname: clip(snapshot.name || `${connectorName} Cartão` || 'Cartão Open Finance', 60),
+    creditLimit: 0,
+    closingDay: 10,
+    dueDay: 17,
+    syncedUsedAmount: used,
+    syncSource: 'open_finance',
+    lastUpdatedAt: snapshot.lastUpdatedAt || new Date().toISOString(),
+    notes: clip(`Cartão sincronizado via Pluggy (${connectorName}). Limite deve ser informado manualmente.`, 280),
   };
 }
 

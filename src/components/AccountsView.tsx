@@ -77,7 +77,7 @@ export function AccountsView({
       {/* Consolidated Net Worth Strip */}
       <section className="balance-card-gradient rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-[12.5px] text-[#9BB3AA]">Patrimônio consolidado (soma automática)</p>
+          <p className="text-[12.5px] text-[#9BB3AA]">Ativos em contas (sem limite de cartão)</p>
           <h2 className="text-[30px] sm:text-[34px] font-bold text-[#F2F7F5] tabular-nums tracking-tight mt-1">
             {formatBRL(summary.totalNetWorth, hideBalances)}
           </h2>

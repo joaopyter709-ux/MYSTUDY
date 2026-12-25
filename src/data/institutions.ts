@@ -125,6 +125,7 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
   income: 'Receita',
   expense: 'Despesa',
   saving: 'Economia',
+  transfer: 'Transferência',
 };
 
 export const CATEGORIES_BY_TYPE: Record<TransactionType, TransactionCategory[]> = {
@@ -142,4 +143,6 @@ export const CATEGORIES_BY_TYPE: Record<TransactionType, TransactionCategory[]> 
     'Outros',
   ],
   saving: ['Reserva de Emergência', 'Investimentos', 'Metas', 'Outros'],
+  transfer: ['Outros'],
 };
+
