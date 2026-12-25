@@ -3,6 +3,8 @@ import { CheckCircle2, Database, Eye, EyeOff, Lock, LogIn, Moon, Sun, TrendingUp
 import type {
   AccountType,
   BankAccount,
+  CardInstallment,
+  CardPurchase,
   CreditCard,
   FinanceDataset,
   BillKind,
@@ -28,6 +30,12 @@ import {
   loadFinanceDataset,
   wipeAllFinancialState,
 } from './data/mockRepository.ts';
+import {
+  datasetForSignedInUser,
+  emptySignedInDataset,
+  preserveAccountAppearance,
+  preserveCreditCardAppearance,
+} from './lib/signedInDataset.ts';
 import { useFirebaseAuth } from './lib/firebaseAuthContext.tsx';
 import {
   createBankAccountDoc,
@@ -92,7 +100,7 @@ const PAGE_TITLES: Record<NavigationTab, string> = {
 export default function App() {
   const { authReady, user, authBusy, signInWithGoogle, getIdToken } = useFirebaseAuth();
 
-  const [dataset, setDataset] = useState<FinanceDataset>(() => loadFinanceDataset());
+  const [dataset, setDataset] = useState<FinanceDataset>(() => emptySignedInDataset('pending_auth'));
   const [connections, setConnections] = useState<OpenFinanceConnectionRecord[]>([]);
   const [isSyncingBalances, setIsSyncingBalances] = useState(false);
   const [lastAutoSyncAt, setLastAutoSyncAt] = useState<string | null>(null);
@@ -174,38 +182,54 @@ export default function App() {
     ({
       accounts: syncedAccounts,
       creditCards: syncedCards = [],
+      cardPurchases: syncedPurchases = [],
+      cardInstallments: syncedInstallments = [],
       transactions: syncedTransactions,
     }: {
       accounts: BankAccount[];
       creditCards?: CreditCard[];
+      cardPurchases?: CardPurchase[];
+      cardInstallments?: CardInstallment[];
       transactions: Transaction[];
     }) => {
       setDataset((prev) => {
-        const accountMap = new Map(prev.accounts.map((a) => [a.id, a]));
-        // Always overwrite with authoritative balance from provider and re-add deleted accounts.
-        for (const acc of syncedAccounts) accountMap.set(acc.id, acc);
+        const safePrev = user?.uid ? datasetForSignedInUser(prev, user.uid) : prev;
+        const accountMap = new Map(safePrev.accounts.map((a) => [a.id, a]));
+        for (const acc of syncedAccounts) {
+          accountMap.set(acc.id, preserveAccountAppearance(accountMap.get(acc.id), acc));
+        }
         for (const card of syncedCards) accountMap.delete(card.id);
 
-        const cardMap = new Map((prev.creditCards ?? []).map((card) => [card.id, card]));
+        const cardMap = new Map((safePrev.creditCards ?? []).map((card) => [card.id, card]));
         for (const card of syncedCards) {
-          const existing = cardMap.get(card.id);
-          cardMap.set(card.id, existing ? { ...existing, ...card, creditLimit: existing.creditLimit || card.creditLimit } : card);
+          cardMap.set(card.id, preserveCreditCardAppearance(cardMap.get(card.id), card));
         }
 
-        const txMap = new Map(prev.transactions.map((t) => [t.id, t]));
+        const txMap = new Map(safePrev.transactions.map((t) => [t.id, t]));
         for (const tx of syncedTransactions) {
           if (!txMap.has(tx.id)) txMap.set(tx.id, tx);
         }
 
+        const purchaseMap = new Map((safePrev.cardPurchases ?? []).map((item) => [item.id, item]));
+        for (const purchase of syncedPurchases) {
+          if (!purchaseMap.has(purchase.id)) purchaseMap.set(purchase.id, purchase);
+        }
+        const installmentMap = new Map((safePrev.cardInstallments ?? []).map((item) => [item.id, item]));
+        for (const installment of syncedInstallments) {
+          if (!installmentMap.has(installment.id)) installmentMap.set(installment.id, installment);
+        }
+
         return {
-          ...prev,
+          ...safePrev,
           accounts: Array.from(accountMap.values()),
           creditCards: Array.from(cardMap.values()),
+          cardPurchases: Array.from(purchaseMap.values()),
+          cardInstallments: Array.from(installmentMap.values()),
           transactions: Array.from(txMap.values()).sort((a, b) => b.date.localeCompare(a.date)),
         };
       });
     },
-    []
+    [user?.uid]
   );
 
   const handleConnectionsChanged = useCallback(
@@ -244,10 +268,17 @@ export default function App() {
         });
 
         setConnections(result.connections);
-        if (result.accounts.length > 0 || result.transactions.length > 0 || result.creditCards.length > 0) {
+        if (
+          result.accounts.length > 0 ||
+          result.transactions.length > 0 ||
+          result.creditCards.length > 0 ||
+          result.cardPurchases.length > 0
+        ) {
           mergeSyncedData({
             accounts: result.accounts,
             creditCards: result.creditCards,
+            cardPurchases: result.cardPurchases,
+            cardInstallments: result.cardInstallments,
             transactions: result.transactions,
           });
         }
@@ -290,35 +321,39 @@ export default function App() {
 
     let cancelled = false;
     setCloudLoading(true);
-    void Promise.all([
+    setDataset(emptySignedInDataset(user.uid, user.displayName ?? 'Titular'));
+    void Promise.allSettled([
       loadUserFinanceDataset(user),
       loadOpenFinanceConnections(user.uid).catch(() => [] as OpenFinanceConnectionRecord[]),
-    ])
-      .then(([res, loadedConns]) => {
-        if (cancelled) return;
-        setDataset(res.dataset);
-        setDemoSeeded(res.demoSeeded);
-        setConnections(loadedConns);
-        const latestSync = loadedConns
-          .map((c) => c.lastSyncedAt)
-          .filter((v): v is string => Boolean(v))
-          .sort()
-          .pop();
-        if (latestSync) setLastAutoSyncAt(latestSync);
-        if (loadedConns.some((c) => c.status === 'active')) {
-          void handleRefreshConnectedBalances({
-            silent: true,
-            overrideConnections: loadedConns,
-          });
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
+    ]).then(([datasetResult, connectionsResult]) => {
+      if (cancelled) return;
+      const loadedConns =
+        connectionsResult.status === 'fulfilled' ? connectionsResult.value : [];
+      setConnections(loadedConns);
+
+      if (datasetResult.status === 'fulfilled') {
+        setDataset(datasetForSignedInUser(datasetResult.value.dataset, user.uid));
+        setDemoSeeded(datasetResult.value.demoSeeded);
+      } else {
+        setDataset(emptySignedInDataset(user.uid, user.displayName ?? 'Titular'));
+        setDemoSeeded(true);
         setToastMessage('Não foi possível carregar os dados da nuvem.');
-      })
-      .finally(() => {
-        if (!cancelled) setCloudLoading(false);
-      });
+      }
+
+      const latestSync = loadedConns
+        .map((c) => c.lastSyncedAt)
+        .filter((v): v is string => Boolean(v))
+        .sort()
+        .pop();
+      if (latestSync) setLastAutoSyncAt(latestSync);
+      if (loadedConns.some((c) => c.status === 'active')) {
+        void handleRefreshConnectedBalances({
+          silent: true,
+          overrideConnections: loadedConns,
+        });
+      }
+      setCloudLoading(false);
+    });
 
     return () => {
       cancelled = true;

@@ -297,4 +297,26 @@ function roundish(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+// Open Finance cards keep real used limit and available credit without manual entry
+{
+  const books = {
+    ...emptyBooks(2000),
+    creditCards: [
+      card({
+        id: 'of_credit_real',
+        nickname: 'Mastercard Black',
+        creditLimit: 51800,
+        syncedUsedAmount: 142.41,
+        syncSource: 'open_finance',
+      }),
+    ],
+  };
+  const snap = snapshotOf(books);
+  assert.equal(snap.cardLimitTotal, 51800);
+  assert.equal(snap.cardOpenDebt, 142.41);
+  assert.equal(roundish(snap.cardAvailableLimit), 51657.59);
+  assert.equal(snap.currentCardStatements, 142.41);
+  assert.equal(snap.positiveWealth, 2000);
+}
+
 console.log('financeEngine tests passed');

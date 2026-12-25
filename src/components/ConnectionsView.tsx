@@ -42,7 +42,13 @@ interface ConnectionsViewProps {
   ownerId: string;
   onNotify: (message: string) => void;
   onConnectionsChanged?: (connections: OpenFinanceConnectionRecord[]) => void;
-  onSyncData?: (payload: { accounts: BankAccount[]; creditCards?: import('../domain/models.ts').CreditCard[]; transactions: Transaction[] }) => void;
+  onSyncData?: (payload: {
+    accounts: BankAccount[];
+    creditCards?: import('../domain/models.ts').CreditCard[];
+    cardPurchases?: import('../domain/models.ts').CardPurchase[];
+    cardInstallments?: import('../domain/models.ts').CardInstallment[];
+    transactions: Transaction[];
+  }) => void;
 }
 
 export function ConnectionsView({
@@ -302,6 +308,8 @@ export function ConnectionsView({
       onSyncData?.({
         accounts: result.accounts,
         creditCards: result.creditCards,
+        cardPurchases: result.cardPurchases,
+        cardInstallments: result.cardInstallments,
         transactions: result.transactions,
       });
 

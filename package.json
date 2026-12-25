@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:finance": "tsx src/utils/financeEngine.test.ts"
+    "test:finance": "tsx src/utils/financeEngine.test.ts && tsx src/lib/signedInDataset.test.ts && tsx src/integrations/openFinance/syncMapper.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
