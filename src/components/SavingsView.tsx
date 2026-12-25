@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Plus, Trash2, TrendingUp } from 'lucide-react';
 import type { BankAccount, SavingsGoal } from '../domain/models.ts';
 import { formatBRL, formatDateBR, formatPercent } from '../utils/formatters.ts';
 import { BankBadge } from './BankBadge.tsx';
+import { ConfirmDeleteActions } from './ConfirmDeleteActions.tsx';
 
 interface SavingsViewProps {
   goals: SavingsGoal[];
@@ -21,6 +22,8 @@ export function SavingsView({
   onContributeGoal,
   onDeleteGoal,
 }: SavingsViewProps) {
+  const [confirmingGoalId, setConfirmingGoalId] = useState<string | null>(null);
+
   const accountMap = useMemo(() => {
     const map = new Map<string, BankAccount>();
     for (const acc of accounts) map.set(acc.id, acc);
@@ -81,6 +84,7 @@ export function SavingsView({
               goal.targetAmount > 0 ? Math.min(100, (goal.currentAmount / goal.targetAmount) * 100) : 0;
             const linkedAccount = accountMap.get(goal.accountId);
             const remaining = Math.max(0, goal.targetAmount - goal.currentAmount);
+            const confirming = confirmingGoalId === goal.id;
 
             return (
               <article
@@ -98,15 +102,6 @@ export function SavingsView({
                       {goal.name}
                     </h3>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onDeleteGoal(goal.id)}
-                    aria-label={`Remover meta ${goal.name}`}
-                    className="p-2 rounded-lg text-[#6F827C] hover:text-[#E67C7C] hover:bg-[#261A1A] transition-colors shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
 
                 <div>
@@ -134,32 +129,57 @@ export function SavingsView({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#1E2624]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {linkedAccount ? (
-                      <>
-                        <BankBadge
-                          institutionId={linkedAccount.institutionId}
-                          customName={linkedAccount.customInstitutionName}
-                          size="sm"
-                        />
-                        <span className="text-[12.5px] text-[#9EB0AA] truncate">
-                          {linkedAccount.nickname}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-[12px] text-[#6D807A]">Sem conta vinculada</span>
+                <div className="pt-3 border-t border-[#1E2624] space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {linkedAccount ? (
+                        <>
+                          <BankBadge
+                            institutionId={linkedAccount.institutionId}
+                            customName={linkedAccount.customInstitutionName}
+                            size="sm"
+                          />
+                          <span className="text-[12.5px] text-[#9EB0AA] truncate">
+                            {linkedAccount.nickname}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[12px] text-[#6D807A]">Sem conta vinculada</span>
+                      )}
+                    </div>
+
+                    {!confirming && (
+                      <button
+                        type="button"
+                        onClick={() => onContributeGoal(goal)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#172822] hover:bg-[#1E362D] border border-[#234337] text-[#16C784] text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5" />
+                        Aportar
+                      </button>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onContributeGoal(goal)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#172822] hover:bg-[#1E362D] border border-[#234337] text-[#16C784] text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <TrendingUp className="w-3.5 h-3.5" />
-                    Aportar
-                  </button>
+                  {confirming ? (
+                    <ConfirmDeleteActions
+                      message={`Excluir a meta ${goal.name}? Essa ação não pode ser desfeita.`}
+                      onCancel={() => setConfirmingGoalId(null)}
+                      onConfirm={() => {
+                        onDeleteGoal(goal.id);
+                        setConfirmingGoalId(null);
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingGoalId(goal.id)}
+                      aria-label={`Excluir meta ${goal.name}`}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#442929] bg-[#211515] hover:bg-[#2C1B1B] text-[#E67C7C] text-[13px] font-semibold transition-colors cursor-pointer min-h-[44px]"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Excluir
+                    </button>
+                  )}
                 </div>
               </article>
             );

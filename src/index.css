@@ -316,6 +316,11 @@ html.light .hover\:bg-\[\#1E352C\]:hover {
   background-color: #d9efe4 !important;
 }
 
+html.light .hover\:bg-\[\#2C1B1B\]:hover,
+html.light .hover\:bg-\[\#261A1A\]:hover {
+  background-color: #f8dede !important;
+}
+
 html.light .recharts-cartesian-grid line {
   stroke: #d5e0db;
 }
