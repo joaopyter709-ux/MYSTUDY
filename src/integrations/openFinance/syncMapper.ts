@@ -1,6 +1,15 @@
 import { BANK_INSTITUTIONS } from '../../data/institutions.ts';
-import type { AccountType, BankAccount, CreditCard, Transaction, TransactionCategory } from '../../domain/models.ts';
+import type {
+  AccountType,
+  BankAccount,
+  CardInstallment,
+  CardPurchase,
+  CreditCard,
+  Transaction,
+  TransactionCategory,
+} from '../../domain/models.ts';
 import type { AuthorizedAccountSnapshot, AuthorizedTransactionSnapshot } from './types.ts';
+import { clampDay, dueDateForStatement, firstStatementMonth } from '../../utils/financeEngine.ts';
 
 function toSafeFirestoreId(prefix: string, raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
@@ -112,6 +121,29 @@ export function mapPluggyAccountToDomain(params: {
   };
 }
 
+function dayFromIsoDate(value: string | null | undefined, fallback: number): number {
+  const raw = (value ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return fallback;
+  return clampDay(Number(raw.slice(8, 10)));
+}
+
+export function resolveCreditLimit(params: {
+  creditLimit?: number | null;
+  availableCreditLimit?: number | null;
+  usedAmount: number;
+}): number {
+  if (typeof params.creditLimit === 'number' && Number.isFinite(params.creditLimit) && params.creditLimit > 0) {
+    return params.creditLimit;
+  }
+  const available =
+    typeof params.availableCreditLimit === 'number' && Number.isFinite(params.availableCreditLimit)
+      ? Math.max(0, params.availableCreditLimit)
+      : 0;
+  const used = Math.max(0, params.usedAmount);
+  if (available > 0 || used > 0) return available + used;
+  return 0;
+}
+
 export function mapPluggyCreditCardToDomain(params: {
   ownerId: string;
   connectorName: string;
@@ -120,6 +152,7 @@ export function mapPluggyCreditCardToDomain(params: {
   const { ownerId, connectorName, snapshot } = params;
   const detected = detectInstitutionFromName(`${snapshot.name} ${connectorName}`);
   const used = Number.isFinite(snapshot.balance) ? Math.max(0, Number(snapshot.balance)) : 0;
+  const creditData = snapshot.creditData ?? null;
   return {
     id: toSafeFirestoreId('of', snapshot.externalAccountId),
     ownerId,
@@ -128,13 +161,69 @@ export function mapPluggyCreditCardToDomain(params: {
       ? { customInstitutionName: detected.customInstitutionName }
       : {}),
     nickname: clip(snapshot.name || `${connectorName} Cartão` || 'Cartão Open Finance', 60),
-    creditLimit: 0,
-    closingDay: 10,
-    dueDay: 17,
+    creditLimit: resolveCreditLimit({
+      creditLimit: creditData?.creditLimit,
+      availableCreditLimit: creditData?.availableCreditLimit,
+      usedAmount: used,
+    }),
+    closingDay: dayFromIsoDate(creditData?.balanceCloseDate, 10),
+    dueDay: dayFromIsoDate(creditData?.balanceDueDate, 17),
     syncedUsedAmount: used,
     syncSource: 'open_finance',
     lastUpdatedAt: snapshot.lastUpdatedAt || new Date().toISOString(),
-    notes: clip(`Cartão sincronizado via Pluggy (${connectorName}). Limite deve ser informado manualmente.`, 280),
+    notes: clip(`Cartão sincronizado via Pluggy (${connectorName}).`, 280),
+  };
+}
+
+export function mapPluggyCreditTransactionToPurchase(params: {
+  ownerId: string;
+  cardId: string;
+  snapshot: AuthorizedTransactionSnapshot;
+}): CardPurchase | null {
+  const { ownerId, cardId, snapshot } = params;
+  const amount = Number(snapshot.amount ?? 0);
+  const type = (snapshot.type || '').toUpperCase();
+  if (type === 'CREDIT' || amount < 0) return null;
+  const absAmount = Math.abs(amount);
+  if (!Number.isFinite(absAmount) || absAmount < 0.01) return null;
+
+  const rawDate = (snapshot.date || '').slice(0, 10);
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : new Date().toISOString().slice(0, 10);
+  const installments = Math.min(48, Math.max(1, Math.round(snapshot.installmentCount ?? 1)));
+
+  return {
+    id: toSafeFirestoreId('ofbuy', snapshot.externalTransactionId),
+    ownerId,
+    cardId,
+    description: clip(snapshot.description || 'Compra no cartão', 120),
+    amount: absAmount,
+    installments,
+    date: safeDate,
+    category: mapPluggyCategory(snapshot.category, false),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function mapPurchaseToInstallment(params: {
+  ownerId: string;
+  card: CreditCard;
+  purchase: CardPurchase;
+}): CardInstallment {
+  const { ownerId, card, purchase } = params;
+  const statementMonth = firstStatementMonth(purchase.date, card.closingDay);
+  return {
+    id: toSafeFirestoreId('ofinst', purchase.id),
+    ownerId,
+    purchaseId: purchase.id,
+    cardId: card.id,
+    installmentNumber: 1,
+    installmentCount: purchase.installments,
+    amount: purchase.amount,
+    statementMonth,
+    dueDate: dueDateForStatement(statementMonth, card.closingDay, card.dueDay),
+    status: 'pending',
   };
 }
 

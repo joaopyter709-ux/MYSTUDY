@@ -1,5 +1,6 @@
 import type {
   AuthorizedAccountSnapshot,
+  AuthorizedCreditBillSnapshot,
   AuthorizedTransactionSnapshot,
   ConnectTokenResponse,
   OpenFinanceStatusResponse,
@@ -127,6 +128,24 @@ export async function fetchAuthorizedTransactions(params: {
 
   const response = await fetch(
     `/api/open-finance/items/${encodeURIComponent(params.itemId)}/transactions?${query.toString()}`,
+    { headers: buildHeaders(params.idToken, false) }
+  );
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchAuthorizedCreditBills(params: {
+  itemId: string;
+  accountId: string;
+  idToken: string;
+}): Promise<{
+  itemId: string;
+  accountId: string;
+  fetchedAt: string;
+  bills: AuthorizedCreditBillSnapshot[];
+}> {
+  const query = new URLSearchParams({ accountId: params.accountId });
+  const response = await fetch(
+    `/api/open-finance/items/${encodeURIComponent(params.itemId)}/bills?${query.toString()}`,
     { headers: buildHeaders(params.idToken, false) }
   );
   return parseJsonOrThrow(response);

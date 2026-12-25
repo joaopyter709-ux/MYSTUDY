@@ -80,6 +80,34 @@ function createPluggyClient(config: ProviderConfig): PluggyClient {
   });
 }
 
+function serializeProviderDate(value: unknown): string | null {
+  if (!value) return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  const raw = String(value).trim();
+  if (raw.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  return null;
+}
+
+function serializeCreditData(creditData: {
+  creditLimit?: number | null;
+  availableCreditLimit?: number | null;
+  balanceCloseDate?: unknown;
+  balanceDueDate?: unknown;
+  brand?: string | null;
+} | null | undefined) {
+  if (!creditData) return null;
+  return {
+    creditLimit: typeof creditData.creditLimit === 'number' ? creditData.creditLimit : null,
+    availableCreditLimit:
+      typeof creditData.availableCreditLimit === 'number' ? creditData.availableCreditLimit : null,
+    balanceCloseDate: serializeProviderDate(creditData.balanceCloseDate),
+    balanceDueDate: serializeProviderDate(creditData.balanceDueDate),
+    brand: typeof creditData.brand === 'string' ? creditData.brand.slice(0, 40) : null,
+  };
+}
+
 function respondNotConfigured(res: Response) {
   res.status(503).json({
     code: 'PROVIDER_NOT_CONFIGURED',
@@ -453,12 +481,13 @@ async function startServer() {
           accounts: (payload.results ?? []).map((acc) => ({
             externalAccountId: acc.id,
             itemId: acc.itemId,
-            name: acc.name ?? 'Conta autorizada',
+            name: acc.name ?? acc.marketingName ?? 'Conta autorizada',
             type: acc.type ?? 'BANK',
             subtype: acc.subtype ?? null,
             balance: typeof acc.balance === 'number' ? acc.balance : 0,
             currency: acc.currencyCode ?? 'BRL',
             lastUpdatedAt: fetchedAt,
+            creditData: serializeCreditData(acc.creditData),
           })),
         });
       } catch {
@@ -520,12 +549,66 @@ async function startServer() {
             date: tx.date instanceof Date ? tx.date.toISOString() : String(tx.date ?? ''),
             type: tx.type ?? 'UNKNOWN',
             category: tx.category ?? null,
+            installmentCount:
+              typeof tx.creditCardMetadata?.totalInstallments === 'number'
+                ? tx.creditCardMetadata.totalInstallments
+                : null,
+            installmentNumber:
+              typeof tx.creditCardMetadata?.installmentNumber === 'number'
+                ? tx.creditCardMetadata.installmentNumber
+                : null,
           })),
         });
       } catch {
         res.status(502).json({
           code: 'TRANSACTIONS_FETCH_FAILED',
           message: 'Não foi possível importar as movimentações autorizadas.',
+        });
+      }
+    }
+  );
+
+  app.get(
+    '/api/open-finance/items/:itemId/bills',
+    sensitiveLimit,
+    requireAuthenticatedOwner,
+    async (req: Request, res: Response) => {
+      const config = getOpenFinanceConfig();
+      if (!config.configured) {
+        respondNotConfigured(res);
+        return;
+      }
+
+      const itemId = String(req.params.itemId ?? '').trim();
+      const accountId = typeof req.query.accountId === 'string' ? req.query.accountId.trim() : '';
+      if (!SAFE_ID_PATTERN.test(itemId) || !SAFE_ID_PATTERN.test(accountId)) {
+        res.status(400).json({
+          code: 'INVALID_PARAMS',
+          message: 'Informe um itemId e accountId válidos para consultar faturas.',
+        });
+        return;
+      }
+
+      try {
+        const pluggy = createPluggyClient(config);
+        const payload = await pluggy.fetchCreditCardBills(accountId);
+        res.json({
+          itemId,
+          accountId,
+          fetchedAt: new Date().toISOString(),
+          bills: (payload.results ?? []).slice(0, 12).map((bill) => ({
+            id: bill.id,
+            dueDate: serializeProviderDate(bill.dueDate) ?? '',
+            billClosingDate: serializeProviderDate(bill.billClosingDate),
+            totalAmount: typeof bill.totalAmount === 'number' ? bill.totalAmount : 0,
+            minimumPaymentAmount:
+              typeof bill.minimumPaymentAmount === 'number' ? bill.minimumPaymentAmount : null,
+          })),
+        });
+      } catch {
+        res.status(502).json({
+          code: 'BILLS_FETCH_FAILED',
+          message: 'Não foi possível consultar as faturas autorizadas neste momento.',
         });
       }
     }

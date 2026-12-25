@@ -2,6 +2,7 @@ import { CreditCard, Plus } from 'lucide-react';
 import type { CreditCard as CreditCardModel } from '../domain/models.ts';
 import type { CardSummary } from '../utils/financeEngine.ts';
 import { formatBRL } from '../utils/formatters.ts';
+import { BankBadge } from './BankBadge.tsx';
 
 interface CreditCardsPanelProps {
   cards: CreditCardModel[];
@@ -74,7 +75,7 @@ export function CreditCardsPanel({
       </div>
 
       {cards.length === 0 ? (
-        <p className="text-[13.5px] text-[#8FA19B]">Nenhum cartão cadastrado. O limite de crédito continua fora do patrimônio.</p>
+        <p className="text-[13.5px] text-[#8FA19B]">Nenhum cartão conectado ainda. Cartões Open Finance aparecem aqui automaticamente, com limite e fatura reais.</p>
       ) : (
         <div className="space-y-3">
           {cards.map((card) => {
@@ -83,11 +84,14 @@ export function CreditCardsPanel({
             return (
               <article key={card.id} className="rounded-xl border border-[#232F2B] bg-[#101413] p-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-[14.5px] font-semibold text-[#F2F7F5]">{card.nickname}</h3>
-                    <p className="text-[12px] text-[#9AADA6] mt-0.5">
-                      Fecha dia {card.closingDay} · vence dia {card.dueDay}
-                    </p>
+                  <div className="flex items-start gap-3 min-w-0">
+                    <BankBadge institutionId={card.institutionId} customName={card.customInstitutionName} />
+                    <div>
+                      <h3 className="text-[14.5px] font-semibold text-[#F2F7F5]">{card.nickname}</h3>
+                      <p className="text-[12px] text-[#9AADA6] mt-0.5">
+                        Fecha dia {card.closingDay} · vence dia {card.dueDay}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => onEditCard(card)} className="px-2.5 py-1.5 rounded-lg border border-[#26322E] text-[12px] text-[#C5D5CF]">Editar</button>

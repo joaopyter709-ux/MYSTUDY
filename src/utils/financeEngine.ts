@@ -209,13 +209,14 @@ export function computeCardSummary(
   const cycleMonth = currentStatementMonth(today, card.closingDay);
   const installmentDebt = roundMoney(unpaid.reduce((sum, item) => sum + item.amount, 0));
   const syncedUsed =
-    unpaid.length === 0 && card.syncSource === 'open_finance'
-      ? Math.max(0, roundMoney(card.syncedUsedAmount ?? 0))
-      : 0;
-  const currentStatement = roundMoney(
+    card.syncSource === 'open_finance' ? Math.max(0, roundMoney(card.syncedUsedAmount ?? 0)) : 0;
+  const installmentCurrent = roundMoney(
     unpaid
       .filter((item) => item.statementMonth <= cycleMonth)
-      .reduce((sum, item) => sum + item.amount, 0) + syncedUsed
+      .reduce((sum, item) => sum + item.amount, 0)
+  );
+  const currentStatement = roundMoney(
+    installmentCurrent > 0 ? installmentCurrent : syncedUsed
   );
   const futureInstallments = roundMoney(
     unpaid
@@ -232,14 +233,19 @@ export function computeCardSummary(
         return sum + remaining;
       }, 0)
   );
-  const openDebt = roundMoney(installmentDebt + syncedUsed);
+  const openDebt = roundMoney(syncedUsed > 0 ? Math.max(installmentDebt, syncedUsed) : installmentDebt);
   const creditLimit = Math.max(0, roundMoney(card.creditLimit));
   return {
     cardId: card.id,
     nickname: card.nickname,
     creditLimit,
     availableLimit: roundMoney(Math.max(0, creditLimit - openDebt)),
-    totalSpending: roundMoney(cardPurchases.reduce((sum, purchase) => sum + purchase.amount, 0) + syncedUsed),
+    totalSpending: roundMoney(
+      Math.max(
+        cardPurchases.reduce((sum, purchase) => sum + purchase.amount, 0),
+        syncedUsed
+      )
+    ),
     currentStatement,
     futureInstallments,
     unpaidInstallmentPurchases,

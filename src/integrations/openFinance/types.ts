@@ -35,6 +35,14 @@ export interface ConnectTokenResponse {
   issuedAt: string;
 }
 
+export interface AuthorizedCreditData {
+  creditLimit: number | null;
+  availableCreditLimit: number | null;
+  balanceCloseDate: string | null;
+  balanceDueDate: string | null;
+  brand: string | null;
+}
+
 export interface AuthorizedAccountSnapshot {
   externalAccountId: string;
   itemId: string;
@@ -44,6 +52,7 @@ export interface AuthorizedAccountSnapshot {
   balance: number;
   currency: CurrencyCode | string;
   lastUpdatedAt: string;
+  creditData?: AuthorizedCreditData | null;
 }
 
 export interface AuthorizedTransactionSnapshot {
@@ -54,6 +63,16 @@ export interface AuthorizedTransactionSnapshot {
   date: string;
   type: string;
   category: string | null;
+  installmentCount?: number | null;
+  installmentNumber?: number | null;
+}
+
+export interface AuthorizedCreditBillSnapshot {
+  id: string;
+  dueDate: string;
+  billClosingDate: string | null;
+  totalAmount: number;
+  minimumPaymentAmount: number | null;
 }
 
 export interface OpenFinanceConnectionRecord {

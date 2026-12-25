@@ -29,6 +29,7 @@ import type {
 } from '../domain/models.ts';
 import type { OpenFinanceConnectionRecord } from '../integrations/openFinance/types.ts';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { assembleSignedInDataset, loadOptionalCollection } from './signedInDataset.ts';
 
 // Constraints synchronized verbatim with firebase-blueprint.json & firestore.rules
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -281,11 +282,11 @@ export async function loadUserFinanceDataset(user: User): Promise<{
     handleFirestoreError(error, OperationType.LIST, goalsPath);
   }
 
-  try {
+  bills = await loadOptionalCollection(async () => {
     const snap = await getDocs(
       query(collection(db, billsPath), where('ownerId', '==', uid), limit(80))
     );
-    bills = snap.docs
+    return snap.docs
       .map((d) => {
         const data = d.data();
         return {
@@ -311,15 +312,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
         } satisfies PayableBill;
       })
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, billsPath);
-  }
+  });
 
-  try {
+  creditCards = await loadOptionalCollection(async () => {
     const snap = await getDocs(
       query(collection(db, cardsPath), where('ownerId', '==', uid), limit(40))
     );
-    creditCards = snap.docs.map((d) => {
+    return snap.docs.map((d) => {
       const data = d.data();
       return {
         id: String(data.id),
@@ -342,15 +341,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
         ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
       };
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, cardsPath);
-  }
+  });
 
-  try {
+  cardPurchases = await loadOptionalCollection(async () => {
     const snap = await getDocs(
       query(collection(db, purchasesPath), where('ownerId', '==', uid), limit(200))
     );
-    cardPurchases = snap.docs.map((d) => {
+    return snap.docs.map((d) => {
       const data = d.data();
       return {
         id: String(data.id),
@@ -368,15 +365,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
             : new Date().toISOString(),
       };
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, purchasesPath);
-  }
+  });
 
-  try {
+  cardInstallments = await loadOptionalCollection(async () => {
     const snap = await getDocs(
       query(collection(db, installmentsPath), where('ownerId', '==', uid), limit(400))
     );
-    cardInstallments = snap.docs.map((d) => {
+    return snap.docs.map((d) => {
       const data = d.data();
       return {
         id: String(data.id),
@@ -392,15 +387,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
         ...(typeof data.paidAt === 'string' ? { paidAt: data.paidAt } : {}),
       };
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, installmentsPath);
-  }
+  });
 
-  try {
+  history = await loadOptionalCollection(async () => {
     const snap = await getDocs(
       query(collection(db, historyPath), where('ownerId', '==', uid), limit(24))
     );
-    history = snap.docs
+    return snap.docs
       .map((d) => {
         const data = d.data();
         return {
@@ -418,26 +411,48 @@ export async function loadUserFinanceDataset(user: User): Promise<{
         };
       })
       .sort((a, b) => a.monthKey.localeCompare(b.monthKey));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, historyPath);
-  }
+  });
 
-  return {
+  const assembled = assembleSignedInDataset({
+    ownerId: uid,
     demoSeeded,
-    dataset: {
-      ownerId: uid,
-      accounts,
-      transactions,
-      savingsGoals,
-      bills,
-      creditCards,
-      cardPurchases,
-      cardInstallments,
-      history,
-      preferences,
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-    },
-  };
+    preferences,
+    accounts,
+    transactions,
+    savingsGoals,
+    bills,
+    creditCards,
+    cardPurchases,
+    cardInstallments,
+    history,
+  });
+
+  void persistPromotedLegacyCreditCards(uid, accounts, assembled.dataset);
+
+  return assembled;
+}
+
+async function persistPromotedLegacyCreditCards(
+  uid: string,
+  originalAccounts: BankAccount[],
+  dataset: { creditCards: CreditCard[] }
+): Promise<void> {
+  const promoted = originalAccounts.filter(
+    (account) =>
+      account.syncSource === 'open_finance' &&
+      account.type === 'wallet' &&
+      dataset.creditCards.some((card) => card.id === account.id)
+  );
+  for (const account of promoted) {
+    const card = dataset.creditCards.find((item) => item.id === account.id);
+    if (!card) continue;
+    try {
+      await upsertOpenFinanceCreditCardDoc(uid, card);
+      await deleteBankAccountDoc(uid, account.id);
+    } catch {
+      // Keep the original Firestore account if the new creditCards collection is still denied.
+    }
+  }
 }
 
 /**
@@ -1114,6 +1129,40 @@ export async function updateCardInstallmentDoc(uid: string, installment: CardIns
   }
 }
 
+export async function upsertOpenFinanceCardPurchaseDoc(
+  uid: string,
+  purchase: CardPurchase
+): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(purchase.id);
+  const ref = doc(db, 'users', safeUid, 'cardPurchases', safeId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await createCardPurchaseDoc(safeUid, purchase);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${safeUid}/cardPurchases/${safeId}`);
+  }
+}
+
+export async function upsertOpenFinanceCardInstallmentDoc(
+  uid: string,
+  installment: CardInstallment
+): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(installment.id);
+  const ref = doc(db, 'users', safeUid, 'cardInstallments', safeId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await createCardInstallmentDoc(safeUid, installment);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${safeUid}/cardInstallments/${safeId}`);
+  }
+}
+
 export async function upsertOpenFinanceCreditCardDoc(uid: string, card: CreditCard): Promise<void> {
   const safeUid = assertValidId(uid);
   const safeId = assertValidId(card.id);
@@ -1123,11 +1172,20 @@ export async function upsertOpenFinanceCreditCardDoc(uid: string, card: CreditCa
     if (!snap.exists()) {
       await createCreditCardDoc(safeUid, card);
     } else {
+      const existingLimit = Number(snap.data().creditLimit ?? 0);
       await updateCreditCardDoc(safeUid, {
         ...card,
-        creditLimit: Number(snap.data().creditLimit ?? card.creditLimit),
-        closingDay: Number(snap.data().closingDay ?? card.closingDay),
-        dueDay: Number(snap.data().dueDay ?? card.dueDay),
+        nickname:
+          typeof snap.data().nickname === 'string' && String(snap.data().nickname).trim()
+            ? String(snap.data().nickname)
+            : card.nickname,
+        institutionId:
+          typeof snap.data().institutionId === 'string' && String(snap.data().institutionId).trim()
+            ? String(snap.data().institutionId)
+            : card.institutionId,
+        creditLimit: card.creditLimit > 0 ? card.creditLimit : existingLimit,
+        closingDay: card.closingDay || Number(snap.data().closingDay ?? 10),
+        dueDay: card.dueDay || Number(snap.data().dueDay ?? 17),
         paymentAccountId:
           typeof snap.data().paymentAccountId === 'string'
             ? String(snap.data().paymentAccountId)
