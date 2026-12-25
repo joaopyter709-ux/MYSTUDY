@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MYBALANCE</string>
+    <string name="offline_title">Sem conexão com a internet</string>
+    <string name="offline_message">O MYBALANCE precisa de internet para abrir seus dados, o login Google e o Open Finance. Verifique o Wi-Fi ou os dados móveis e tente novamente.</string>
+    <string name="offline_retry">Tentar novamente</string>
+    <string name="loading">Carregando MYBALANCE…</string>
+    <string name="download_saved">Arquivo salvo em Downloads: %1$s</string>
+    <string name="download_failed">Não foi possível salvar o arquivo. Tente exportar novamente.</string>
+    <string name="external_app_missing">Não foi possível abrir o aplicativo do banco neste celular.</string>
+    <string name="popup_close">Fechar</string>
+</resources>
