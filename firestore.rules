@@ -272,7 +272,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerId', 'institutionId', 'customInstitutionName', 'nickname', 'creditLimit',
-          'closingDay', 'dueDay', 'paymentAccountId', 'syncedUsedAmount', 'syncSource',
+          'closingDay', 'dueDay', 'paymentAccountId', 'syncedUsedAmount', 'syncedAvailableLimit',
+          'syncedDueDate', 'syncedCloseDate', 'syncedBillAmount', 'syncSource',
           'notes', 'lastUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.id == cardId
@@ -288,6 +289,10 @@ service cloud.firestore {
         && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 28
         && (!('paymentAccountId' in data) || isValidId(data.paymentAccountId))
         && (!('syncedUsedAmount' in data) || isNonNegativeNumber(data.syncedUsedAmount))
+        && (!('syncedAvailableLimit' in data) || isNonNegativeNumber(data.syncedAvailableLimit))
+        && (!('syncedDueDate' in data) || isValidIsoDate(data.syncedDueDate))
+        && (!('syncedCloseDate' in data) || isValidIsoDate(data.syncedCloseDate))
+        && (!('syncedBillAmount' in data) || isNonNegativeNumber(data.syncedBillAmount))
         && data.syncSource in ['manual', 'open_finance', 'statement_import']
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
         && isValidTimestampString(data.lastUpdatedAt)
@@ -617,6 +622,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'institutionId', 'customInstitutionName', 'nickname', 'creditLimit',
             'closingDay', 'dueDay', 'paymentAccountId', 'syncedUsedAmount',
+            'syncedAvailableLimit', 'syncedDueDate', 'syncedCloseDate', 'syncedBillAmount',
             'notes', 'lastUpdatedAt', 'updatedAt'
           ])
           && hasWorkspaceMasterGate(userId);

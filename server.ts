@@ -90,21 +90,46 @@ function serializeProviderDate(value: unknown): string | null {
   return null;
 }
 
+function serializeFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return null;
+}
+
 function serializeCreditData(creditData: {
   creditLimit?: number | null;
   availableCreditLimit?: number | null;
   balanceCloseDate?: unknown;
   balanceDueDate?: unknown;
   brand?: string | null;
+  disaggregatedCreditLimits?: Array<{
+    creditLineLimitType?: string | null;
+    limitAmount?: number | null;
+    customizedLimitAmount?: number | null;
+    availableAmount?: number | null;
+    usedAmount?: number | null;
+  }> | null;
 } | null | undefined) {
   if (!creditData) return null;
+  const disaggregated = Array.isArray(creditData.disaggregatedCreditLimits)
+    ? creditData.disaggregatedCreditLimits.slice(0, 12).map((line) => ({
+        creditLineLimitType:
+          typeof line.creditLineLimitType === 'string' ? line.creditLineLimitType.slice(0, 60) : null,
+        limitAmount: serializeFiniteNumber(line.limitAmount),
+        customizedLimitAmount: serializeFiniteNumber(line.customizedLimitAmount),
+        availableAmount: serializeFiniteNumber(line.availableAmount),
+        usedAmount: serializeFiniteNumber(line.usedAmount),
+      }))
+    : [];
   return {
-    creditLimit: typeof creditData.creditLimit === 'number' ? creditData.creditLimit : null,
-    availableCreditLimit:
-      typeof creditData.availableCreditLimit === 'number' ? creditData.availableCreditLimit : null,
+    creditLimit: serializeFiniteNumber(creditData.creditLimit),
+    availableCreditLimit: serializeFiniteNumber(creditData.availableCreditLimit),
     balanceCloseDate: serializeProviderDate(creditData.balanceCloseDate),
     balanceDueDate: serializeProviderDate(creditData.balanceDueDate),
     brand: typeof creditData.brand === 'string' ? creditData.brand.slice(0, 40) : null,
+    ...(disaggregated.length > 0 ? { disaggregatedCreditLimits: disaggregated } : {}),
   };
 }
 

@@ -35,12 +35,21 @@ export interface ConnectTokenResponse {
   issuedAt: string;
 }
 
+export interface AuthorizedDisaggregatedCreditLimit {
+  creditLineLimitType: string | null;
+  limitAmount: number | null;
+  customizedLimitAmount: number | null;
+  availableAmount: number | null;
+  usedAmount: number | null;
+}
+
 export interface AuthorizedCreditData {
   creditLimit: number | null;
   availableCreditLimit: number | null;
   balanceCloseDate: string | null;
   balanceDueDate: string | null;
   brand: string | null;
+  disaggregatedCreditLimits?: AuthorizedDisaggregatedCreditLimit[];
 }
 
 export interface AuthorizedAccountSnapshot {

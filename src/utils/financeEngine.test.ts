@@ -319,4 +319,77 @@ function roundish(value: number): number {
   assert.equal(snap.positiveWealth, 2000);
 }
 
+// PicPay-like full creditData: trust the bank available limit
+{
+  const books = {
+    ...emptyBooks(2000),
+    creditCards: [
+      card({
+        id: 'of_picpay',
+        nickname: 'PicPay Card',
+        institutionId: 'picpay',
+        creditLimit: 3200,
+        syncedUsedAmount: 1059.5,
+        syncedAvailableLimit: 2140.5,
+        syncedDueDate: '2027-01-10',
+        syncedBillAmount: 1059.5,
+        syncSource: 'open_finance',
+      }),
+    ],
+  };
+  const snap = snapshotOf(books);
+  assert.equal(snap.cards[0]?.availableLimit, 2140.5);
+  assert.equal(snap.cards[0]?.currentStatement, 1059.5);
+  assert.equal(snap.cards[0]?.dueDate, '2027-01-10');
+}
+
+// Bank reports availableCreditLimit only; never clamp a valid remaining limit to 0
+{
+  const books = {
+    ...emptyBooks(2000),
+    creditCards: [
+      card({
+        id: 'of_available_only',
+        nickname: 'Cartão com limite disponível',
+        creditLimit: 0,
+        syncedUsedAmount: 480,
+        syncedAvailableLimit: 1520,
+        syncSource: 'open_finance',
+      }),
+    ],
+  };
+  const snap = snapshotOf(books);
+  assert.equal(snap.cards[0]?.availableLimit, 1520);
+}
+
+// Synced card with imported purchases must not subtract spending twice from available limit
+{
+  let books = emptyBooks(2000);
+  books = {
+    ...books,
+    creditCards: [
+      card({
+        id: 'of_with_txs',
+        nickname: 'Cartão sincronizado',
+        creditLimit: 5000,
+        syncedUsedAmount: 1800,
+        syncedAvailableLimit: 3200,
+        syncSource: 'open_finance',
+      }),
+    ],
+  };
+  books = applyCardPurchase(books, {
+    cardId: 'of_with_txs',
+    description: 'Compra já refletida no banco',
+    amount: 500,
+    installments: 1,
+    date: '2026-12-05',
+    category: 'Compras',
+    createId,
+  });
+  const snap = snapshotOf(books);
+  assert.equal(snap.cards[0]?.availableLimit, 3200);
+  assert.equal(snap.cards[0]?.openDebt, 1800);
+}
+
 console.log('financeEngine tests passed');

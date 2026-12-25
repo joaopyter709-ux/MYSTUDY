@@ -64,7 +64,6 @@ interface OverviewViewProps {
   onQuickUpdateBalance: (account: BankAccount) => void;
   onAddCard: () => void;
   onAddCardPurchase: () => void;
-  onPayStatement: (card: CreditCard) => void;
   onEditCard: (card: CreditCard) => void;
 }
 
@@ -132,7 +131,6 @@ export function OverviewView({
   onQuickUpdateBalance,
   onAddCard,
   onAddCardPurchase,
-  onPayStatement,
   onEditCard,
 }: OverviewViewProps) {
   const [chartMode, setChartMode] = useState<'cashflow' | 'networth'>('cashflow');
@@ -365,9 +363,9 @@ export function OverviewView({
         currentCardStatements={wealth.snapshot.currentCardStatements}
         futureCardInstallments={wealth.snapshot.futureCardInstallments}
         unpaidInstallmentPurchases={wealth.snapshot.unpaidInstallmentPurchases}
+        bills={bills}
         onAddCard={onAddCard}
         onAddPurchase={onAddCardPurchase}
-        onPayStatement={onPayStatement}
         onEditCard={onEditCard}
       />
 

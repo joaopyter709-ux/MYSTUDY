@@ -333,6 +333,12 @@ export async function loadUserFinanceDataset(user: User): Promise<{
         dueDay: Number(data.dueDay ?? 17),
         ...(typeof data.paymentAccountId === 'string' ? { paymentAccountId: data.paymentAccountId } : {}),
         ...(typeof data.syncedUsedAmount === 'number' ? { syncedUsedAmount: data.syncedUsedAmount } : {}),
+        ...(typeof data.syncedAvailableLimit === 'number'
+          ? { syncedAvailableLimit: data.syncedAvailableLimit }
+          : {}),
+        ...(typeof data.syncedDueDate === 'string' ? { syncedDueDate: data.syncedDueDate } : {}),
+        ...(typeof data.syncedCloseDate === 'string' ? { syncedCloseDate: data.syncedCloseDate } : {}),
+        ...(typeof data.syncedBillAmount === 'number' ? { syncedBillAmount: data.syncedBillAmount } : {}),
         syncSource:
           data.syncSource === 'open_finance' || data.syncSource === 'statement_import'
             ? data.syncSource
@@ -1016,6 +1022,16 @@ export async function createCreditCardDoc(uid: string, card: CreditCard): Promis
   if (typeof card.syncedUsedAmount === 'number') {
     payload.syncedUsedAmount = safeNumber(Math.max(0, card.syncedUsedAmount), 0);
   }
+  if (typeof card.syncedAvailableLimit === 'number') {
+    payload.syncedAvailableLimit = safeNumber(Math.max(0, card.syncedAvailableLimit), 0);
+  }
+  if (card.syncedDueDate && ISO_DATE_PATTERN.test(card.syncedDueDate)) payload.syncedDueDate = card.syncedDueDate;
+  if (card.syncedCloseDate && ISO_DATE_PATTERN.test(card.syncedCloseDate)) {
+    payload.syncedCloseDate = card.syncedCloseDate;
+  }
+  if (typeof card.syncedBillAmount === 'number') {
+    payload.syncedBillAmount = safeNumber(Math.max(0, card.syncedBillAmount), 0);
+  }
   if (card.notes?.trim()) payload.notes = clip(card.notes, 280);
   try {
     await setDoc(doc(db, 'users', safeUid, 'creditCards', safeId), payload);
@@ -1042,6 +1058,19 @@ export async function updateCreditCardDoc(uid: string, card: CreditCard): Promis
   else payload.paymentAccountId = deleteField();
   if (typeof card.syncedUsedAmount === 'number') {
     payload.syncedUsedAmount = safeNumber(Math.max(0, card.syncedUsedAmount), 0);
+  }
+  if (typeof card.syncedAvailableLimit === 'number') {
+    payload.syncedAvailableLimit = safeNumber(Math.max(0, card.syncedAvailableLimit), 0);
+  }
+  if (card.syncedDueDate && ISO_DATE_PATTERN.test(card.syncedDueDate)) payload.syncedDueDate = card.syncedDueDate;
+  else if (card.syncSource === 'open_finance') payload.syncedDueDate = deleteField();
+  if (card.syncedCloseDate && ISO_DATE_PATTERN.test(card.syncedCloseDate)) {
+    payload.syncedCloseDate = card.syncedCloseDate;
+  } else if (card.syncSource === 'open_finance') {
+    payload.syncedCloseDate = deleteField();
+  }
+  if (typeof card.syncedBillAmount === 'number') {
+    payload.syncedBillAmount = safeNumber(Math.max(0, card.syncedBillAmount), 0);
   }
   if (card.notes?.trim()) payload.notes = clip(card.notes, 280);
   else payload.notes = deleteField();

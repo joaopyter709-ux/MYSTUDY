@@ -147,6 +147,14 @@ export interface CreditCard {
   paymentAccountId?: string;
   /** Open Finance used/owed amount when itemized purchases are not available. */
   syncedUsedAmount?: number;
+  /** Open Finance remaining limit reported by the bank. Never recomputed from purchases. */
+  syncedAvailableLimit?: number;
+  /** Exact statement due date from Pluggy creditData or bills (YYYY-MM-DD). */
+  syncedDueDate?: string;
+  /** Exact statement close date from Pluggy creditData or bills (YYYY-MM-DD). */
+  syncedCloseDate?: string;
+  /** Latest open bill amount reported by the bank, when available. */
+  syncedBillAmount?: number;
   syncSource: SyncSource;
   lastUpdatedAt: string;
   notes?: string;

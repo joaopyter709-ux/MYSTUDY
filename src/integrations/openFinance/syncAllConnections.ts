@@ -109,9 +109,12 @@ export async function syncSingleOpenFinanceItem(params: {
         accountId: snap.externalAccountId,
         idToken,
       });
-      const latestBill = [...billsPayload.bills]
+      const datedBills = [...billsPayload.bills]
         .filter((bill) => bill.dueDate)
-        .sort((a, b) => b.dueDate.localeCompare(a.dueDate))[0];
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const latestBill =
+        datedBills.find((bill) => bill.dueDate >= todayIso) ?? datedBills[datedBills.length - 1];
       if (latestBill) {
         const dueDay = Number(latestBill.dueDate.slice(8, 10));
         const closeDay = latestBill.billClosingDate
@@ -119,8 +122,15 @@ export async function syncSingleOpenFinanceItem(params: {
           : card.closingDay;
         if (dueDay >= 1 && dueDay <= 28) card.dueDay = dueDay;
         if (closeDay >= 1 && closeDay <= 28) card.closingDay = closeDay;
-        if (latestBill.totalAmount > 0 && !(card.syncedUsedAmount && card.syncedUsedAmount > 0)) {
-          card.syncedUsedAmount = latestBill.totalAmount;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(latestBill.dueDate)) card.syncedDueDate = latestBill.dueDate;
+        if (latestBill.billClosingDate && /^\d{4}-\d{2}-\d{2}$/.test(latestBill.billClosingDate)) {
+          card.syncedCloseDate = latestBill.billClosingDate;
+        }
+        if (latestBill.totalAmount > 0) {
+          card.syncedBillAmount = latestBill.totalAmount;
+          if (!(card.syncedUsedAmount && card.syncedUsedAmount > 0)) {
+            card.syncedUsedAmount = latestBill.totalAmount;
+          }
         }
       }
     } catch {

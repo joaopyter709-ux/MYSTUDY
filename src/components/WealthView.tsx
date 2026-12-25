@@ -23,7 +23,6 @@ interface WealthViewProps {
   onDeleteBill: (billId: string) => void;
   onAddCard: () => void;
   onAddCardPurchase: () => void;
-  onPayStatement: (card: CreditCard) => void;
   onEditCard: (card: CreditCard) => void;
 }
 
@@ -54,7 +53,6 @@ export function WealthView({
   onDeleteBill,
   onAddCard,
   onAddCardPurchase,
-  onPayStatement,
   onEditCard,
 }: WealthViewProps) {
   const [billFilter, setBillFilter] = useState<'pending' | 'paid' | 'all'>('pending');
@@ -123,9 +121,9 @@ export function WealthView({
         currentCardStatements={summary.snapshot.currentCardStatements}
         futureCardInstallments={summary.snapshot.futureCardInstallments}
         unpaidInstallmentPurchases={summary.snapshot.unpaidInstallmentPurchases}
+        bills={bills}
         onAddCard={onAddCard}
         onAddPurchase={onAddCardPurchase}
-        onPayStatement={onPayStatement}
         onEditCard={onEditCard}
       />
 

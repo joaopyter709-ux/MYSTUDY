@@ -416,6 +416,23 @@ export function buildInitialMockDataset(): FinanceDataset {
       lastUpdatedAt: isoDaysAgo(0),
       notes: 'Limite de crédito não entra no patrimônio positivo.',
     },
+    {
+      id: 'card_picpay',
+      ownerId: LOCAL_OWNER_ID,
+      institutionId: 'picpay',
+      nickname: 'PicPay Card',
+      creditLimit: 3200,
+      closingDay: 3,
+      dueDay: 10,
+      syncedUsedAmount: 1059.5,
+      syncedAvailableLimit: 2140.5,
+      syncedDueDate: '2027-01-10',
+      syncedCloseDate: '2027-01-03',
+      syncedBillAmount: 1059.5,
+      syncSource: 'open_finance',
+      lastUpdatedAt: isoDaysAgo(0),
+      notes: 'Cartão Open Finance com limite disponível informado pelo banco.',
+    },
   ];
 
   const seeded = applyCardPurchase(
