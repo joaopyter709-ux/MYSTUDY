@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import type { BankAccount, Transaction, TransactionType } from '../domain/models.ts';
-import { TRANSACTION_TYPE_LABELS } from '../data/institutions.ts';
+import { Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import type { BankAccount, Transaction, TransactionCategory, TransactionType } from '../domain/models.ts';
+import { CATEGORIES_BY_TYPE, TRANSACTION_TYPE_LABELS, getInstitutionById } from '../data/institutions.ts';
+import { buildTransactionsCsv, downloadTransactionsCsv } from '../utils/csvExport.ts';
 import { formatBRL, formatDateBR, formatMonthLabelBR } from '../utils/formatters.ts';
 import {
   transactionAmountClass,
@@ -34,6 +35,8 @@ export function TransactionsView({
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | TransactionCategory>('all');
+  const [institutionFilter, setInstitutionFilter] = useState<string>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
@@ -55,6 +58,8 @@ export function TransactionsView({
       .filter((tx) => {
         if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
         if (accountFilter !== 'all' && tx.accountId !== accountFilter) return false;
+        if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
+        if (institutionFilter !== 'all' && accountMap.get(tx.accountId)?.institutionId !== institutionFilter) return false;
         if (monthFilter !== 'all' && !tx.date.startsWith(monthFilter)) return false;
         if (dateFrom && tx.date < dateFrom) return false;
         if (dateTo && tx.date > dateTo) return false;
@@ -73,7 +78,17 @@ export function TransactionsView({
         }
         return b.date > a.date ? 1 : b.date < a.date ? -1 : b.createdAt.localeCompare(a.createdAt);
       });
-  }, [transactions, typeFilter, accountFilter, search, accountMap, monthFilter, dateFrom, dateTo, sortMode]);
+  }, [transactions, typeFilter, accountFilter, categoryFilter, institutionFilter, search, accountMap, monthFilter, dateFrom, dateTo, sortMode]);
+
+  const institutionOptions = useMemo(() => {
+    return Array.from(new Set(accounts.map((account) => account.institutionId)));
+  }, [accounts]);
+
+  const historyNote = useMemo(() => {
+    const dates = transactions.map((tx) => tx.date).sort();
+    if (dates.length === 0) return 'Nenhuma movimentação real disponível ainda.';
+    return `Histórico disponível de ${formatDateBR(dates[0] ?? '')} a ${formatDateBR(dates[dates.length - 1] ?? '')}. Datas anteriores só aparecem se o banco as enviou.`;
+  }, [transactions]);
 
   const totals = useMemo(() => {
     let income = 0;
@@ -88,7 +103,7 @@ export function TransactionsView({
   }, [filteredTransactions]);
 
   return (
-    <div className="space-y-5 animate-fade-slide">
+      <div className="space-y-5 animate-fade-slide min-w-0 overflow-x-hidden">
       {/* Period Totals Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-[#141918] border border-[#202826] rounded-2xl p-4">
@@ -117,11 +132,13 @@ export function TransactionsView({
         </div>
       </div>
 
+      <p className="text-[12.5px] text-[#9AADA6]">{historyNote}</p>
+
       {/* Filters Toolbar */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
+            <div className="inline-flex max-w-full items-center overflow-x-auto p-1 rounded-xl bg-[#141918] border border-[#202826]">
               {([
                 { id: 'all', label: 'Todas' },
                 { id: 'income', label: 'Receitas' },
@@ -159,6 +176,34 @@ export function TransactionsView({
             </select>
 
             <select
+              value={institutionFilter}
+              onChange={(e) => setInstitutionFilter(e.target.value)}
+              aria-label="Filtrar por instituição"
+              className="bg-[#141918] border border-[#202826] rounded-xl px-3 py-2 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
+            >
+              <option value="all">Todas as instituições</option>
+              {institutionOptions.map((institutionId) => (
+                <option key={institutionId} value={institutionId}>
+                  {getInstitutionById(institutionId).shortName}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as 'all' | TransactionCategory)}
+              aria-label="Filtrar por categoria"
+              className="bg-[#141918] border border-[#202826] rounded-xl px-3 py-2 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
+            >
+              <option value="all">Todas as categorias</option>
+              {Array.from(new Set(Object.values(CATEGORIES_BY_TYPE).flat())).map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
               aria-label="Filtrar por mês"
@@ -174,8 +219,8 @@ export function TransactionsView({
 
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex-1 lg:w-[320px]">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div className="relative flex-1 min-w-[180px] lg:w-[280px]">
               <Search className="w-4 h-4 text-[#6D807A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -189,7 +234,22 @@ export function TransactionsView({
 
             <button
               type="button"
+              onClick={() =>
+                downloadTransactionsCsv(
+                  `mybalance-extrato-${dateFrom || 'inicio'}-${dateTo || 'fim'}.csv`,
+                  buildTransactionsCsv(filteredTransactions, accounts)
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#234337] text-[#16C784] text-[12.5px] font-medium whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" />
+              Exportar CSV
+            </button>
+
+            <button
+              type="button"
               onClick={() => onAddTransaction(typeFilter === 'all' ? 'expense' : typeFilter)}
+              aria-label="Registrar movimentação"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16C784] hover:bg-[#19D88F] text-[#071510] text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />

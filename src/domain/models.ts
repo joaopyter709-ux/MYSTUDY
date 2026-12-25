@@ -46,6 +46,8 @@ export type NavigationTab =
 
 export type BillKind = 'bill' | 'credit_card' | 'debt' | 'expense';
 
+export type PaymentMethod = 'pix' | 'debit' | 'boleto' | 'card' | 'transfer';
+
 export type CardInstallmentStatus = 'pending' | 'paid';
 
 export type BillStatus = 'pending' | 'paid';
@@ -126,6 +128,7 @@ export interface PayableBill {
   status: BillStatus;
   accountId?: string;
   cardId?: string;
+  paymentMethod?: PaymentMethod;
   paidAt?: string; // YYYY-MM-DD
   notes?: string;
   createdAt: string; // ISO 8601

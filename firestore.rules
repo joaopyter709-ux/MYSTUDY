@@ -172,7 +172,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerId', 'description', 'amount', 'dueDate', 'category',
-          'kind', 'status', 'accountId', 'cardId', 'paidAt', 'notes', 'createdAt', 'updatedAt'
+          'kind', 'status', 'accountId', 'cardId', 'paymentMethod', 'paidAt', 'notes', 'createdAt', 'updatedAt'
         ])
         && data.id == billId
         && isValidId(data.id)
@@ -186,6 +186,7 @@ service cloud.firestore {
         && data.status in ['pending', 'paid']
         && (!('accountId' in data) || isValidId(data.accountId))
         && (!('cardId' in data) || isValidId(data.cardId))
+        && (!('paymentMethod' in data) || data.paymentMethod in ['pix', 'debit', 'boleto', 'card', 'transfer'])
         && (!('paidAt' in data) || isValidIsoDate(data.paidAt))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
         && data.createdAt is timestamp
@@ -522,7 +523,7 @@ service cloud.firestore {
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'description', 'amount', 'dueDate', 'category', 'kind',
-              'status', 'accountId', 'cardId', 'paidAt', 'notes', 'updatedAt'
+              'status', 'accountId', 'cardId', 'paymentMethod', 'paidAt', 'notes', 'updatedAt'
             ])
           )
           && hasWorkspaceMasterGate(userId)
@@ -700,7 +701,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['lastSyncedAt', 'consentExpiresAt', 'updatedAt'])
             ||
             // Action: Status transition (e.g., active -> expired / revoked)
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastSyncedAt', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastSyncedAt', 'consentExpiresAt', 'updatedAt'])
           )
           && hasWorkspaceMasterGate(userId);
 

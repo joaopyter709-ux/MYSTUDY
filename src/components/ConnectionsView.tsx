@@ -339,6 +339,65 @@ export function ConnectionsView({
     }
   };
 
+  const handleReconnect = async (conn: OpenFinanceConnectionRecord) => {
+    if (!user) {
+      setFeedbackBanner({
+        tone: 'info',
+        title: 'Faça login com Google para reconectar',
+        detail: 'A reconexão usa o mesmo fluxo oficial da Pluggy Connect.',
+      });
+      return;
+    }
+    setPendingBankId(conn.institutionId);
+    setFeedbackBanner(null);
+    try {
+      const idToken = await getIdToken();
+      if (!idToken) {
+        throw new OpenFinanceClientError('AUTH_REQUIRED', 'Sessão expirada. Faça login novamente.', 401);
+      }
+      const tokenPayload = await requestConnectToken({
+        institutionId: conn.institutionId,
+        itemId: conn.itemId,
+        idToken,
+        oauthRedirectUri: window.location.origin,
+      });
+      const widgetToken = tokenPayload.accessToken ?? tokenPayload.connectToken;
+      if (!widgetToken) throw new Error('Token temporário de reconexão não retornado.');
+      const pluggyConnect = new PluggyConnect({
+        connectToken: widgetToken,
+        language: 'pt',
+        countries: ['BR'],
+        includeSandbox: true,
+        updateItem: conn.itemId,
+        onSuccess: () => {
+          setFeedbackBanner({
+            tone: 'info',
+            title: 'Instituição reconectada',
+            detail: 'O consentimento foi renovado. A sincronização vai buscar saldos e o histórico disponível.',
+          });
+          void handleSyncItem(conn.itemId);
+        },
+        onError: (err) => {
+          setPluggyError(JSON.stringify(err, null, 2));
+          setFeedbackBanner({
+            tone: 'error',
+            title: 'Não foi possível reconectar esta instituição',
+            detail: 'Tente novamente no ambiente oficial do banco.',
+          });
+        },
+        onClose: () => setPendingBankId(null),
+      });
+      await pluggyConnect.init();
+    } catch (err) {
+      setFeedbackBanner({
+        tone: 'error',
+        title: 'Falha ao iniciar a reconexão',
+        detail: err instanceof Error ? err.message : 'Não foi possível abrir a Pluggy Connect.',
+      });
+      setPendingBankId(null);
+    }
+  };
+
   const handleRevoke = async (itemId: string) => {
     try {
       const idToken = await getIdToken();
@@ -743,6 +802,13 @@ export function ConnectionsView({
                         ? ` · Expira em ${formatDateBR(conn.consentExpiresAt)}`
                         : ''}
                     </p>
+                    {(conn.status === 'error' || conn.status === 'expired') && (
+                      <p className="text-[12px] text-[#E67C7C] mt-0.5">
+                        {conn.status === 'expired'
+                          ? 'Consentimento expirado. Reconecte para voltar a sincronizar.'
+                          : 'Falha de sincronização ou login no banco. Reconecte esta instituição.'}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -756,6 +822,15 @@ export function ConnectionsView({
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingItemId === conn.itemId ? 'animate-spin' : ''}`} />
                     {syncingItemId === conn.itemId ? 'Atualizando...' : 'Sincronizar'}
                   </button>
+                  {(conn.status === 'error' || conn.status === 'expired') && (
+                    <button
+                      type="button"
+                      onClick={() => void handleReconnect(conn)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#5A4A22] bg-[#2A2414] text-[#F5C451] text-[12.5px] font-medium whitespace-nowrap cursor-pointer"
+                    >
+                      Reconectar
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleRevoke(conn.itemId)}

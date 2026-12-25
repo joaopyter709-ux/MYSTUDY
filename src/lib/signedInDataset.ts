@@ -11,6 +11,7 @@ import type {
   UserPreferences,
 } from '../domain/models.ts';
 import { buildInitialMockDataset } from '../data/mockRepository.ts';
+import { recategorizeOpenFinanceTransactions } from '../utils/categorize.ts';
 
 export const DEMO_OWNER_ID = 'owner_personal_demo';
 export const SIGNED_IN_SCHEMA_VERSION = 2;
@@ -197,7 +198,7 @@ export function assembleSignedInDataset(bundle: SignedInCollectionBundle): {
   const dataset = promoteLegacyOpenFinanceCreditAccounts({
     ownerId: bundle.ownerId,
     accounts: bundle.accounts,
-    transactions: bundle.transactions,
+    transactions: recategorizeOpenFinanceTransactions(bundle.transactions),
     savingsGoals: bundle.savingsGoals,
     bills: bundle.bills,
     creditCards: bundle.creditCards,

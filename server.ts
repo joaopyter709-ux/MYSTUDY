@@ -348,6 +348,15 @@ async function startServer() {
 
     const institutionId =
       typeof req.body?.institutionId === 'string' ? req.body.institutionId.trim() : '';
+    const reconnectItemId = typeof req.body?.itemId === 'string' ? req.body.itemId.trim() : '';
+
+    if (reconnectItemId && !SAFE_ID_PATTERN.test(reconnectItemId)) {
+      res.status(400).json({
+        code: 'INVALID_ITEM_ID',
+        message: 'Identificador de conexão inválido para reconectar.',
+      });
+      return;
+    }
 
     if (institutionId && !SAFE_INSTITUTION_PATTERN.test(institutionId)) {
       recordSecurityEvent({
@@ -372,7 +381,7 @@ async function startServer() {
 
     try {
       const pluggy = createPluggyClient(config);
-      const connectToken = await pluggy.createConnectToken(undefined, {
+      const connectToken = await pluggy.createConnectToken(reconnectItemId || undefined, {
         clientUserId: verifiedOwnerId,
         avoidDuplicates: false,
         ...(oauthRedirectUri ? { oauthRedirectUri } : {}),
@@ -401,6 +410,7 @@ async function startServer() {
         connectToken: connectToken.accessToken,
         provider: config.provider,
         institutionId: institutionId || null,
+        itemId: reconnectItemId || null,
         issuedAt: new Date().toISOString(),
       });
     } catch {
@@ -557,16 +567,39 @@ async function startServer() {
 
       try {
         const pluggy = createPluggyClient(config);
-        const payload = await pluggy.fetchTransactionsCursor(accountId, {
-          ...(from ? { dateFrom: from } : {}),
-          ...(to ? { dateTo: to } : {}),
-        });
+        const collected: Array<{
+          id: string;
+          accountId: string;
+          description?: string | null;
+          amount?: number | null;
+          date: Date | string;
+          type?: string | null;
+          category?: string | null;
+          creditCardMetadata?: { totalInstallments?: number | null; installmentNumber?: number | null } | null;
+        }> = [];
+        let after: string | undefined;
+        for (let page = 0; page < 8; page += 1) {
+          const payload = await pluggy.fetchTransactionsCursor(accountId, {
+            ...(from ? { dateFrom: from } : {}),
+            ...(to ? { dateTo: to } : {}),
+            ...(after ? { after } : {}),
+          });
+          collected.push(...(payload.results ?? []));
+          const next = typeof payload.next === 'string' ? payload.next : '';
+          if (!next || collected.length >= 400) break;
+          try {
+            const parsed = new URL(next, 'https://api.pluggy.ai');
+            after = parsed.searchParams.get('after') ?? next;
+          } catch {
+            after = next;
+          }
+        }
 
         res.json({
           itemId,
           accountId,
           fetchedAt: new Date().toISOString(),
-          transactions: (payload.results ?? []).map((tx) => ({
+          transactions: collected.slice(0, 400).map((tx) => ({
             externalTransactionId: tx.id,
             externalAccountId: tx.accountId,
             description: tx.description ?? 'Movimentação bancária',

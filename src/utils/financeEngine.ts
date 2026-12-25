@@ -131,6 +131,7 @@ export interface FinanceSnapshot {
   reservedForBills: number;
   adjustedNetWorth: number;
   freeToSpend: number;
+  committedCash: number;
   pendingBillCount: number;
   overdueBillCount: number;
   cards: CardSummary[];
@@ -367,6 +368,7 @@ export function computeFinanceSnapshot(
     reservedForBills,
     adjustedNetWorth: roundMoney(positiveWealth - pendingCommitments),
     freeToSpend: roundMoney(positiveWealth - upcomingObligations),
+    committedCash: upcomingObligations,
     pendingBillCount: pendingBills(books.bills).length + cards.filter((card) => card.openDebt > 0).length,
     overdueBillCount: pendingBills(books.bills).filter((bill) => bill.dueDate < today).length,
     cards,

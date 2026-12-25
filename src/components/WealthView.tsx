@@ -1,14 +1,29 @@
 import { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { BankAccount, CardInstallment, CardPurchase, CreditCard, PayableBill } from '../domain/models.ts';
+import type { BankAccount, CardInstallment, CardPurchase, CreditCard, PayableBill, PaymentMethod } from '../domain/models.ts';
 import { CreditCardsPanel } from './CreditCardsPanel.tsx';
-import { formatBRL, formatDateBR } from '../utils/formatters.ts';
+import { formatBRL, formatDateBR, formatMonthLabelBR } from '../utils/formatters.ts';
 import {
   billDueStatusLabel,
   computeWealthSummary,
   getBillDueStatus,
   sortBillsByDueDate,
 } from '../utils/wealth.ts';
+import {
+  billsDueToday,
+  groupBills,
+  overdueBills,
+  projectedRemainingBalance,
+  type BillGroupMode,
+} from '../utils/billsPlanning.ts';
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  pix: 'Pix',
+  debit: 'Débito',
+  boleto: 'Boleto',
+  card: 'Cartão',
+  transfer: 'Transferência',
+};
 
 interface WealthViewProps {
   accounts: BankAccount[];
@@ -56,6 +71,7 @@ export function WealthView({
   onEditCard,
 }: WealthViewProps) {
   const [billFilter, setBillFilter] = useState<'pending' | 'paid' | 'all'>('pending');
+  const [billGroupMode, setBillGroupMode] = useState<BillGroupMode>('day');
   const summary = useMemo(
     () => computeWealthSummary(accounts, bills, creditCards, cardPurchases, cardInstallments),
     [accounts, bills, creditCards, cardPurchases, cardInstallments]
@@ -71,6 +87,13 @@ export function WealthView({
     if (billFilter === 'all') return sorted;
     return sorted.filter((bill) => bill.status === billFilter);
   }, [bills, billFilter]);
+  const groupedBills = useMemo(() => groupBills(visibleBills, billGroupMode), [visibleBills, billGroupMode]);
+  const overdue = useMemo(() => overdueBills(bills), [bills]);
+  const dueToday = useMemo(() => billsDueToday(bills), [bills]);
+  const leftover = projectedRemainingBalance(
+    summary.positiveWealth,
+    bills.filter((bill) => bill.kind !== 'credit_card')
+  ) - summary.snapshot.currentCardStatements;
 
   return (
     <div className="space-y-5 animate-fade-slide">
@@ -90,7 +113,7 @@ export function WealthView({
           <p className="text-[12px] text-[#9AADA6] mt-1">Positivo menos dívidas e compromissos</p>
         </article>
         <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
-          <p className="text-[12.5px] text-[#8FA19B]">Dinheiro livre para gastar</p>
+          <p className="text-[12.5px] text-[#8FA19B]">Dinheiro disponível para gastar</p>
           <p className="text-[24px] font-bold text-[#22B8CF] tabular-nums mt-1">
             {formatBRL(summary.freeToSpend, hideBalances)}
           </p>
@@ -100,13 +123,13 @@ export function WealthView({
           </p>
         </article>
         <article className="bg-[#141918] border border-[#202826] rounded-2xl p-5">
-          <p className="text-[12.5px] text-[#8FA19B]">Dívidas e faturas pendentes</p>
+          <p className="text-[12.5px] text-[#8FA19B]">Dinheiro comprometido</p>
           <p className="text-[24px] font-bold text-[#E67C7C] tabular-nums mt-1">
-            {formatBRL(summary.snapshot.pendingCommitments, hideBalances)}
+            {formatBRL(summary.committedCash, hideBalances)}
           </p>
           <p className="text-[12px] text-[#9AADA6] mt-1">
             {summary.pendingBillCount} pendente(s)
-            {summary.overdueBillCount > 0 ? ` · ${summary.overdueBillCount} vencida(s)` : ''}
+            {summary.overdueBillCount > 0 ? ` · ${summary.overdueBillCount} atrasada(s)` : ''}
           </p>
         </article>
       </section>
@@ -158,6 +181,24 @@ export function WealthView({
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center p-1 rounded-xl bg-[#101413] border border-[#202826]">
               {([
+                { id: 'day', label: 'Dia' },
+                { id: 'week', label: 'Semana' },
+                { id: 'month', label: 'Mês' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBillGroupMode(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium ${
+                    billGroupMode === opt.id ? 'bg-[#202927] text-[#F2F7F5]' : 'text-[#82948E] hover:text-[#F2F7F5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex items-center p-1 rounded-xl bg-[#101413] border border-[#202826]">
+              {([
                 { id: 'pending', label: 'Pendentes' },
                 { id: 'paid', label: 'Pagas' },
                 { id: 'all', label: 'Todas' },
@@ -185,13 +226,47 @@ export function WealthView({
           </div>
         </div>
 
+        {(overdue.length > 0 || dueToday.length > 0) && (
+          <div className="rounded-xl border border-[#4A2929] bg-[#2A1818] p-3.5 mb-4">
+            <p className="text-[13px] font-semibold text-[#E67C7C]">Alertas de vencimento</p>
+            <p className="text-[12.5px] text-[#F5DADA] mt-1">
+              {overdue.length > 0 ? `${overdue.length} conta(s) atrasada(s). ` : ''}
+              {dueToday.length > 0 ? `${dueToday.length} conta(s) vencem hoje.` : ''}
+            </p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+          <div className="rounded-xl bg-[#101413] border border-[#1E2624] p-3.5">
+            <p className="text-[12px] text-[#9AADA6]">O que precisa ser pago</p>
+            <p className="text-[16px] font-semibold text-[#F2F7F5] tabular-nums mt-1">
+              {formatBRL(bills.filter((bill) => bill.status === 'pending').reduce((sum, bill) => sum + bill.amount, 0), hideBalances)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#101413] border border-[#1E2624] p-3.5">
+            <p className="text-[12px] text-[#9AADA6]">Quanto sobrará após os pagamentos</p>
+            <p className="text-[16px] font-semibold text-[#22B8CF] tabular-nums mt-1">{formatBRL(leftover, hideBalances)}</p>
+          </div>
+        </div>
+
         {visibleBills.length === 0 ? (
           <div className="rounded-xl bg-[#101413] border border-[#1E2624] p-8 text-center">
             <p className="text-[14px] text-[#B7C8C2]">Nenhuma conta a pagar neste filtro.</p>
           </div>
         ) : (
-          <div className="divide-y divide-[#1E2624]">
-            {visibleBills.map((bill) => {
+          <div className="space-y-4">
+            {groupedBills.map((group) => (
+              <div key={group.key}>
+                <p className="text-[12.5px] font-semibold text-[#C5D5CF] mb-2">
+                  {billGroupMode === 'day'
+                    ? formatDateBR(group.key)
+                    : billGroupMode === 'month'
+                      ? formatMonthLabelBR(group.key)
+                      : group.label}{' '}
+                  · {formatBRL(group.total, hideBalances)}
+                </p>
+                <div className="divide-y divide-[#1E2624]">
+            {group.bills.map((bill) => {
               const dueStatus = getBillDueStatus(bill);
               const accountName = bill.accountId
                 ? accountMap.get(bill.accountId)?.nickname ?? 'Conta removida'
@@ -213,6 +288,8 @@ export function WealthView({
                       {bill.category}
                       <span aria-hidden="true"> · </span>
                       {accountName}
+                      <span aria-hidden="true"> · </span>
+                      {bill.paymentMethod ? PAYMENT_METHOD_LABELS[bill.paymentMethod] : 'Forma não informada'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -251,6 +328,9 @@ export function WealthView({
                 </div>
               );
             })}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>

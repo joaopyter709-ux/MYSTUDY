@@ -60,6 +60,7 @@ export async function fetchOpenFinanceStatus(): Promise<OpenFinanceStatusRespons
 
 export async function requestConnectToken(params: {
   institutionId?: string;
+  itemId?: string;
   idToken: string;
   oauthRedirectUri?: string;
 }): Promise<ConnectTokenResponse> {
@@ -68,6 +69,7 @@ export async function requestConnectToken(params: {
     headers: buildHeaders(params.idToken, true),
     body: JSON.stringify({
       institutionId: params.institutionId,
+      itemId: params.itemId,
       oauthRedirectUri: params.oauthRedirectUri,
     }),
   });

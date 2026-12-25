@@ -257,6 +257,18 @@ export function buildInitialMockDataset(): FinanceDataset {
       source: 'manual',
     },
     {
+      id: 'tx_09b',
+      ownerId: LOCAL_OWNER_ID,
+      accountId: 'acc_nubank_cc',
+      type: 'expense',
+      category: 'Assinaturas',
+      description: 'Internet, celular e streaming',
+      amount: 279.9,
+      date: dateDaysAgo(44),
+      createdAt: isoDaysAgo(44),
+      source: 'manual',
+    },
+    {
       id: 'tx_10',
       ownerId: LOCAL_OWNER_ID,
       accountId: 'acc_caixa_poup',
@@ -305,6 +317,7 @@ export function buildInitialMockDataset(): FinanceDataset {
       kind: 'bill',
       status: 'pending',
       accountId: 'acc_nubank_cc',
+      paymentMethod: 'boleto',
       createdAt: isoDaysAgo(10),
     },
     {
@@ -317,6 +330,7 @@ export function buildInitialMockDataset(): FinanceDataset {
       kind: 'bill',
       status: 'pending',
       accountId: 'acc_itau_cc',
+      paymentMethod: 'pix',
       createdAt: isoDaysAgo(8),
     },
     {
@@ -329,6 +343,7 @@ export function buildInitialMockDataset(): FinanceDataset {
       kind: 'debt',
       status: 'pending',
       accountId: 'acc_santander_cc',
+      paymentMethod: 'boleto',
       createdAt: isoDaysAgo(2),
     },
     {
@@ -341,6 +356,7 @@ export function buildInitialMockDataset(): FinanceDataset {
       kind: 'bill',
       status: 'paid',
       accountId: 'acc_nubank_cc',
+      paymentMethod: 'debit',
       paidAt: dateDaysAgo(6),
       createdAt: isoDaysAgo(14),
     },

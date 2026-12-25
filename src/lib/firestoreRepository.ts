@@ -228,7 +228,7 @@ export async function loadUserFinanceDataset(user: User): Promise<{
 
   try {
     const snap = await getDocs(
-      query(collection(db, txPath), where('ownerId', '==', uid), limit(200))
+      query(collection(db, txPath), where('ownerId', '==', uid), limit(500))
     );
     transactions = snap.docs
       .map((d) => {
@@ -303,6 +303,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
           status: data.status === 'paid' ? 'paid' : 'pending',
           ...(typeof data.accountId === 'string' ? { accountId: data.accountId } : {}),
           ...(typeof data.cardId === 'string' ? { cardId: data.cardId } : {}),
+          ...(data.paymentMethod === 'pix' ||
+          data.paymentMethod === 'debit' ||
+          data.paymentMethod === 'boleto' ||
+          data.paymentMethod === 'card' ||
+          data.paymentMethod === 'transfer'
+            ? { paymentMethod: data.paymentMethod }
+            : {}),
           ...(typeof data.paidAt === 'string' ? { paidAt: data.paidAt } : {}),
           ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
           createdAt:
@@ -351,7 +358,7 @@ export async function loadUserFinanceDataset(user: User): Promise<{
 
   cardPurchases = await loadOptionalCollection(async () => {
     const snap = await getDocs(
-      query(collection(db, purchasesPath), where('ownerId', '==', uid), limit(200))
+      query(collection(db, purchasesPath), where('ownerId', '==', uid), limit(500))
     );
     return snap.docs.map((d) => {
       const data = d.data();
@@ -711,6 +718,8 @@ function billPayload(uid: string, bill: PayableBill, forUpdate: boolean): Record
   else if (forUpdate) payload.accountId = deleteField();
   if (bill.cardId) payload.cardId = assertValidId(bill.cardId);
   else if (forUpdate) payload.cardId = deleteField();
+  if (bill.paymentMethod) payload.paymentMethod = bill.paymentMethod;
+  else if (forUpdate) payload.paymentMethod = deleteField();
   if (bill.paidAt) payload.paidAt = safeIsoDate(bill.paidAt);
   else if (forUpdate) payload.paidAt = deleteField();
   if (bill.notes?.trim()) payload.notes = clip(bill.notes, 280);
@@ -828,6 +837,7 @@ export async function saveOpenFinanceConnectionDoc(
       if (conn.consentExpiresAt) {
         updatePayload.consentExpiresAt = safeIsoTimestamp(conn.consentExpiresAt);
       }
+      if (conn.status && conn.status !== 'not_connected') updatePayload.status = conn.status;
       await updateDoc(connRef, updatePayload);
     }
   } catch (error) {

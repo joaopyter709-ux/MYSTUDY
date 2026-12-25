@@ -34,6 +34,7 @@ import {
   preserveAccountAppearance,
   preserveCreditCardAppearance,
 } from './lib/signedInDataset.ts';
+import { recategorizeOpenFinanceTransactions } from './utils/categorize.ts';
 import { useFirebaseAuth } from './lib/firebaseAuthContext.tsx';
 import {
   createBankAccountDoc,
@@ -203,6 +204,9 @@ export default function App() {
         const txMap = new Map(safePrev.transactions.map((t) => [t.id, t]));
         for (const tx of syncedTransactions) {
           if (!txMap.has(tx.id)) txMap.set(tx.id, tx);
+        }
+        for (const [id, tx] of txMap) {
+          txMap.set(id, recategorizeOpenFinanceTransactions([tx])[0] ?? tx);
         }
 
         const purchaseMap = new Map((safePrev.cardPurchases ?? []).map((item) => [item.id, item]));
@@ -775,6 +779,7 @@ export default function App() {
     category: TransactionCategory;
     kind: BillKind;
     accountId?: string;
+    paymentMethod?: import('./domain/models.ts').PaymentMethod;
     notes?: string;
   }) => {
     const now = new Date().toISOString();
@@ -790,6 +795,7 @@ export default function App() {
           category: payload.category,
           kind: payload.kind,
           accountId: payload.accountId,
+          paymentMethod: payload.paymentMethod,
           notes: payload.notes,
         };
         setDataset((prev) => ({
@@ -813,6 +819,7 @@ export default function App() {
         kind: payload.kind,
         status: 'pending',
         accountId: payload.accountId,
+        paymentMethod: payload.paymentMethod,
         notes: payload.notes,
         createdAt: now,
       };

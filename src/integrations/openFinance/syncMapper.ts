@@ -10,6 +10,7 @@ import type {
 } from '../../domain/models.ts';
 import type { AuthorizedAccountSnapshot, AuthorizedTransactionSnapshot } from './types.ts';
 import { clampDay, dueDateForStatement, firstStatementMonth } from '../../utils/financeEngine.ts';
+import { suggestTransactionCategory } from '../../utils/categorize.ts';
 
 function toSafeFirestoreId(prefix: string, raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
@@ -71,7 +72,13 @@ export function isPluggyCreditAccount(type: string, subtype: string | null): boo
   return t.includes('CREDIT') || s.includes('CREDIT');
 }
 
-function mapPluggyCategory(rawCategory: string | null, isIncome: boolean): TransactionCategory {
+function mapPluggyCategory(
+  rawCategory: string | null,
+  isIncome: boolean,
+  description = ''
+): TransactionCategory {
+  const suggested = suggestTransactionCategory(description, rawCategory, isIncome);
+  if (suggested !== 'Outros') return suggested;
   const c = (rawCategory ?? '').toLowerCase();
   if (isIncome) {
     if (c.includes('salary') || c.includes('salário')) return 'Salário';
@@ -273,7 +280,7 @@ export function mapPluggyCreditTransactionToPurchase(params: {
     amount: absAmount,
     installments,
     date: safeDate,
-    category: mapPluggyCategory(snapshot.category, false),
+    category: mapPluggyCategory(snapshot.category, false, snapshot.description),
     createdAt: new Date().toISOString(),
   };
 }
@@ -322,7 +329,7 @@ export function mapPluggyTransactionToDomain(params: {
     ownerId,
     accountId,
     type: isCredit ? 'income' : 'expense',
-    category: mapPluggyCategory(snapshot.category, isCredit),
+    category: mapPluggyCategory(snapshot.category, isCredit, snapshot.description),
     description: clip(snapshot.description || 'Movimentação bancária', 120),
     amount: absAmount,
     date: safeDate,

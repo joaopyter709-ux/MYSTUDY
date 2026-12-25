@@ -1,7 +1,7 @@
 import { CreditCard, Plus } from 'lucide-react';
 import type { CreditCard as CreditCardModel, PayableBill } from '../domain/models.ts';
 import type { CardSummary } from '../utils/financeEngine.ts';
-import { formatBRL } from '../utils/formatters.ts';
+import { formatBRL, formatMonthLabelBR } from '../utils/formatters.ts';
 import { formatDueAgendaLabel, formatDueDateBR, relativeDueLabel } from '../utils/dueCalendar.ts';
 import { BankBadge } from './BankBadge.tsx';
 import { DueCalendar } from './DueCalendar.tsx';
@@ -110,7 +110,7 @@ export function CreditCardsPanel({
                   </div>
                   {summary.openStatements.length > 0 && (
                     <p className="text-[12px] text-[#9AADA6] mt-2">
-                      Faturas em aberto: {summary.openStatements.map((item) => item.statementMonth).join(', ')}
+                      Faturas em aberto: {summary.openStatements.map((item) => formatMonthLabelBR(item.statementMonth)).join(', ')}
                     </p>
                   )}
                 </article>

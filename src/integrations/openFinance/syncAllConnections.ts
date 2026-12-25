@@ -61,6 +61,32 @@ export async function syncSingleOpenFinanceItem(params: {
   const cleanItemId = itemId.trim();
 
   const itemInfo = await fetchAuthorizedItem(cleanItemId, idToken);
+  const itemStatus = `${itemInfo.status ?? ''} ${itemInfo.executionStatus ?? ''}`.toUpperCase();
+  const consentExpired =
+    Boolean(itemInfo.consentExpiresAt) && String(itemInfo.consentExpiresAt).slice(0, 10) < new Date().toISOString().slice(0, 10);
+  if (
+    consentExpired ||
+    itemStatus.includes('LOGIN_ERROR') ||
+    itemStatus.includes('INVALID_CREDENTIALS') ||
+    itemStatus.includes('WAITING_USER')
+  ) {
+    const failed: OpenFinanceConnectionRecord = {
+      itemId: itemInfo.itemId,
+      ownerId: uid,
+      institutionId: detectInstitutionFromName(itemInfo.connectorName).institutionId,
+      provider: 'pluggy',
+      status: consentExpired ? 'expired' : 'error',
+      consentExpiresAt: itemInfo.consentExpiresAt,
+      lastSyncedAt: new Date().toISOString(),
+      authorizedAccountIds: [],
+    };
+    await saveOpenFinanceConnectionDoc(uid, failed);
+    throw new Error(
+      consentExpired
+        ? 'O consentimento desta instituição expirou. Reconecte o banco para continuar.'
+        : 'A conexão com esta instituição precisa ser renovada. Use Reconectar.'
+    );
+  }
   const accountsPayload = await fetchAuthorizedAccounts(cleanItemId, idToken);
   const detected = detectInstitutionFromName(itemInfo.connectorName);
 
@@ -147,8 +173,8 @@ export async function syncSingleOpenFinanceItem(params: {
   }
 
   const today = new Date();
-  const ninetyDaysAgo = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000);
-  const fromDate = ninetyDaysAgo.toISOString().slice(0, 10);
+  const historyStart = new Date(today.getTime() - 365 * 24 * 60 * 60 * 1000);
+  const fromDate = historyStart.toISOString().slice(0, 10);
   const toDate = today.toISOString().slice(0, 10);
 
   const mappedTransactions: Transaction[] = [];
@@ -164,7 +190,7 @@ export async function syncSingleOpenFinanceItem(params: {
           to: toDate,
           idToken,
         });
-        for (const rawTx of txPayload.transactions.slice(0, 40)) {
+        for (const rawTx of txPayload.transactions) {
           const purchase = mapPluggyCreditTransactionToPurchase({
             ownerId: uid,
             cardId: card.id,
@@ -199,7 +225,7 @@ export async function syncSingleOpenFinanceItem(params: {
         to: toDate,
         idToken,
       });
-      for (const rawTx of txPayload.transactions.slice(0, 40)) {
+      for (const rawTx of txPayload.transactions) {
         const domainTx = mapPluggyTransactionToDomain({
           ownerId: uid,
           accountId: domainAcc.id,
@@ -285,8 +311,12 @@ export async function syncAllOpenFinanceConnections(params: {
       allInstallments.push(...result.cardInstallments);
       allTransactions.push(...result.transactions);
       syncedItems += 1;
-    } catch {
-      updatedConnections.push(conn);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const status = message.includes('expirou') ? 'expired' : 'error';
+      const failed = { ...conn, status, lastSyncedAt: new Date().toISOString() } as OpenFinanceConnectionRecord;
+      updatedConnections.push(failed);
+      await saveOpenFinanceConnectionDoc(uid, failed).catch(() => {});
       failedItems += 1;
     }
   }
