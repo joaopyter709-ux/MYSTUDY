@@ -17,6 +17,7 @@ import type {
   BankAccount,
   HistoricalSnapshot,
   NavigationTab,
+  PayableBill,
   PeriodFilter,
   Transaction,
   TransactionType,
@@ -24,6 +25,7 @@ import type {
 import { getInstitutionById } from '../data/institutions.ts';
 import { computeNetWorthSummary } from '../data/mockRepository.ts';
 import { buildDonutSlices } from '../utils/donut.ts';
+import { computeWealthSummary } from '../utils/wealth.ts';
 import {
   formatBRL,
   formatCompactBRL,
@@ -40,6 +42,7 @@ import { CategoryIcon } from './CategoryIcon.tsx';
 interface OverviewViewProps {
   accounts: BankAccount[];
   transactions: Transaction[];
+  bills: PayableBill[];
   history: HistoricalSnapshot[];
   period: PeriodFilter;
   hideBalances: boolean;
@@ -100,6 +103,7 @@ function accountCountLabel(count: number): string {
 export function OverviewView({
   accounts,
   transactions,
+  bills,
   history,
   period,
   hideBalances,
@@ -118,6 +122,7 @@ export function OverviewView({
   const [txFilter, setTxFilter] = useState<'all' | TransactionType>('all');
 
   const summary = useMemo(() => computeNetWorthSummary(accounts), [accounts]);
+  const wealth = useMemo(() => computeWealthSummary(accounts, bills), [accounts, bills]);
 
   const filteredHistory = useMemo(() => {
     const base = history.map((item, idx) => {
@@ -207,8 +212,8 @@ export function OverviewView({
           subtitle: 'Fluxo de caixa do período selecionado',
         }
       : {
-          title: 'Patrimônio consolidado',
-          subtitle: 'Evolução do patrimônio total',
+          title: 'Patrimônio líquido',
+          subtitle: 'Ativos menos contas a pagar',
         };
 
   return (
@@ -273,6 +278,49 @@ export function OverviewView({
         </div>
       </div>
 
+      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('wealth')}
+          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
+        >
+          <p className="text-[12px] text-[#9AADA6]">Patrimônio ativo</p>
+          <p className="text-[18px] sm:text-[20px] font-bold text-[#F2F7F5] tabular-nums mt-1">
+            {formatBRL(wealth.activeAssets, hideBalances)}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('wealth')}
+          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
+        >
+          <p className="text-[12px] text-[#9AADA6]">A pagar</p>
+          <p className="text-[18px] sm:text-[20px] font-bold text-[#E67C7C] tabular-nums mt-1">
+            {formatBRL(wealth.liabilitiesTotal, hideBalances)}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('wealth')}
+          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
+        >
+          <p className="text-[12px] text-[#9AADA6]">Saldo líquido em conta</p>
+          <p className="text-[18px] sm:text-[20px] font-bold text-[#22B8CF] tabular-nums mt-1">
+            {formatBRL(wealth.liquidFree, hideBalances)}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('wealth')}
+          className="bg-[#141918] border border-[#202826] rounded-2xl p-4 text-left hover:border-[#2C3A36] transition-colors cursor-pointer"
+        >
+          <p className="text-[12px] text-[#9AADA6]">Patrimônio líquido</p>
+          <p className="text-[18px] sm:text-[20px] font-bold text-[#16C784] tabular-nums mt-1">
+            {formatBRL(wealth.netWorth, hideBalances)}
+          </p>
+        </button>
+      </section>
+
       {/* Primary Hero Row: Main Area Chart + Account Balances Stack */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Left: Primary Chart Card */}
@@ -297,7 +345,7 @@ export function OverviewView({
                 <h2 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[#F2F7F5] tabular-nums leading-none">
                   {chartMode === 'cashflow'
                     ? formatBRL(periodNet, hideBalances)
-                    : formatBRL(summary.totalNetWorth, hideBalances)}
+                    : formatBRL(wealth.netWorth, hideBalances)}
                 </h2>
                 {chartMode === 'cashflow' ? (
                   <span className="text-[12.5px] text-[#B4C5BF] font-medium tabular-nums">
@@ -480,7 +528,7 @@ export function OverviewView({
             ) : (
               <span className="inline-flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#16C784]" aria-hidden="true" />
-                Patrimônio líquido acumulado ({summary.bankCount}{' '}
+                Evolução dos ativos ({summary.bankCount}{' '}
                 {summary.bankCount === 1 ? 'banco' : 'bancos'} · {accountCountLabel(summary.includedCount)})
               </span>
             )}

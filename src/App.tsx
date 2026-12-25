@@ -4,7 +4,9 @@ import type {
   AccountType,
   BankAccount,
   FinanceDataset,
+  BillKind,
   NavigationTab,
+  PayableBill,
   PeriodFilter,
   SavingsGoal,
   Transaction,
@@ -20,9 +22,11 @@ import {
 import { useFirebaseAuth } from './lib/firebaseAuthContext.tsx';
 import {
   createBankAccountDoc,
+  createBillDoc,
   createGoalDoc,
   createTransactionDoc,
   deleteBankAccountDoc,
+  deleteBillDoc,
   deleteGoalDoc,
   deleteTransactionDoc,
   loadOpenFinanceConnections,
@@ -32,6 +36,7 @@ import {
   toggleAccountIncludeDoc,
   updateAccountBalanceDoc,
   updateBankAccountDoc,
+  updateBillDoc,
   updateGoalContributionDoc,
   updateTransactionDoc,
   wipeUserFirestoreData,
@@ -53,12 +58,15 @@ import { AccountModal } from './components/AccountModal.tsx';
 import { BalanceUpdateModal } from './components/BalanceUpdateModal.tsx';
 import { TransactionModal } from './components/TransactionModal.tsx';
 import { GoalModal } from './components/GoalModal.tsx';
+import { BillModal } from './components/BillModal.tsx';
+import { WealthView } from './components/WealthView.tsx';
 
 const PAGE_TITLES: Record<NavigationTab, string> = {
   overview: 'Visão Geral',
   accounts: 'Contas Bancárias',
   connections: 'Conexões Open Finance',
   transactions: 'Movimentações',
+  wealth: 'Patrimônio',
   savings: 'Economias e Metas',
   evolution: 'Evolução Financeira',
   settings: 'Ajustes e Arquitetura',
@@ -99,6 +107,11 @@ export default function App() {
     open: boolean;
     contributeGoal: SavingsGoal | null;
   }>({ open: false, contributeGoal: null });
+
+  const [billModalState, setBillModalState] = useState<{
+    open: boolean;
+    editing: PayableBill | null;
+  }>({ open: false, editing: null });
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [inactivityMinutes, setInactivityMinutes] = useState<number>(15);
@@ -660,6 +673,97 @@ export default function App() {
     showToast('Aporte registrado com sucesso.');
   };
 
+  const handleSaveBill = (payload: {
+    id?: string;
+    description: string;
+    amount: number;
+    dueDate: string;
+    category: TransactionCategory;
+    kind: BillKind;
+    accountId?: string;
+    notes?: string;
+  }) => {
+    const now = new Date().toISOString();
+    const ownerId = user?.uid ?? dataset.ownerId;
+    if (payload.id) {
+      const existing = dataset.bills.find((bill) => bill.id === payload.id);
+      if (existing) {
+        const updated: PayableBill = {
+          ...existing,
+          description: payload.description,
+          amount: payload.amount,
+          dueDate: payload.dueDate,
+          category: payload.category,
+          kind: payload.kind,
+          accountId: payload.accountId,
+          notes: payload.notes,
+        };
+        setDataset((prev) => ({
+          ...prev,
+          bills: prev.bills.map((bill) => (bill.id === payload.id ? updated : bill)),
+        }));
+        if (user?.uid) {
+          void updateBillDoc(user.uid, updated).catch(() =>
+            showToast('Não foi possível salvar a conta a pagar.')
+          );
+        }
+      }
+    } else {
+      const created: PayableBill = {
+        id: createId('bill'),
+        ownerId,
+        description: payload.description,
+        amount: payload.amount,
+        dueDate: payload.dueDate,
+        category: payload.category,
+        kind: payload.kind,
+        status: 'pending',
+        accountId: payload.accountId,
+        notes: payload.notes,
+        createdAt: now,
+      };
+      setDataset((prev) => ({ ...prev, bills: [created, ...prev.bills] }));
+      if (user?.uid) {
+        void createBillDoc(user.uid, created).catch(() =>
+          showToast('Não foi possível salvar a conta a pagar.')
+        );
+      }
+    }
+    setBillModalState({ open: false, editing: null });
+    showToast(payload.id ? 'Conta a pagar atualizada.' : 'Conta a pagar adicionada.');
+  };
+
+  const handleMarkBillPaid = (billId: string) => {
+    const existing = dataset.bills.find((bill) => bill.id === billId);
+    if (!existing || existing.status === 'paid') return;
+    const updated: PayableBill = {
+      ...existing,
+      status: 'paid',
+      paidAt: todayISODate(),
+    };
+    setDataset((prev) => ({
+      ...prev,
+      bills: prev.bills.map((bill) => (bill.id === billId ? updated : bill)),
+    }));
+    if (user?.uid) {
+      void updateBillDoc(user.uid, updated).catch(() =>
+        showToast('Não foi possível marcar a conta como paga.')
+      );
+    }
+    showToast('Conta marcada como paga.');
+  };
+
+  const handleDeleteBill = (billId: string) => {
+    setDataset((prev) => ({
+      ...prev,
+      bills: prev.bills.filter((bill) => bill.id !== billId),
+    }));
+    if (user?.uid) {
+      void deleteBillDoc(user.uid, billId).catch(() => {});
+    }
+    showToast('Conta a pagar removida.');
+  };
+
   const handleDeleteGoal = (goalId: string) => {
     setDataset((prev) => ({
       ...prev,
@@ -706,6 +810,7 @@ export default function App() {
             accounts: [],
             transactions: [],
             savingsGoals: [],
+            bills: [],
             history: [],
           }));
           showToast('Dados removidos do banco de dados.');
@@ -850,6 +955,7 @@ export default function App() {
             <OverviewView
               accounts={dataset.accounts}
               transactions={dataset.transactions}
+              bills={dataset.bills ?? []}
               history={dataset.history}
               period={dataset.preferences.defaultPeriod}
               hideBalances={dataset.preferences.hideBalances}
@@ -907,6 +1013,18 @@ export default function App() {
                 setTxModalState({ open: true, editing: tx, defaultType: tx.type })
               }
               onDeleteTransaction={handleDeleteTransaction}
+            />
+          )}
+
+          {activeTab === 'wealth' && (
+            <WealthView
+              accounts={dataset.accounts}
+              bills={dataset.bills ?? []}
+              hideBalances={dataset.preferences.hideBalances}
+              onAddBill={() => setBillModalState({ open: true, editing: null })}
+              onEditBill={(bill) => setBillModalState({ open: true, editing: bill })}
+              onMarkBillPaid={handleMarkBillPaid}
+              onDeleteBill={handleDeleteBill}
             />
           )}
 
@@ -972,6 +1090,15 @@ export default function App() {
           defaultType={txModalState.defaultType}
           onClose={() => setTxModalState({ open: false, editing: null, defaultType: 'expense' })}
           onSave={handleSaveTransaction}
+        />
+      )}
+
+      {billModalState.open && (
+        <BillModal
+          accounts={dataset.accounts}
+          initialBill={billModalState.editing}
+          onClose={() => setBillModalState({ open: false, editing: null })}
+          onSave={handleSaveBill}
         />
       )}
 

@@ -165,6 +165,32 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPayableBill(data, userId, billId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'description', 'amount', 'dueDate', 'category',
+          'kind', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'description', 'amount', 'dueDate', 'category',
+          'kind', 'status', 'accountId', 'paidAt', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.id == billId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 120
+        && isPositiveNumber(data.amount)
+        && isValidIsoDate(data.dueDate)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.kind in ['bill', 'credit_card', 'debt', 'expense']
+        && data.status in ['pending', 'paid']
+        && (!('accountId' in data) || isValidId(data.accountId))
+        && (!('paidAt' in data) || isValidIsoDate(data.paidAt))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSavingsGoal(data, userId, goalId) {
       return data.keys().hasAll([
           'id', 'ownerId', 'accountId', 'name', 'targetAmount',
@@ -383,6 +409,40 @@ service cloud.firestore {
           && hasAccountInWorkspace(userId, incoming().accountId);
 
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(transactionId);
+      }
+
+      // Upcoming bills / liabilities
+      match /bills/{billId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(billId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(billId)
+          && isValidPayableBill(incoming(), userId, billId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId)
+          && (!('accountId' in incoming()) || hasAccountInWorkspace(userId, incoming().accountId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(billId)
+          && isValidPayableBill(incoming(), userId, billId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'description', 'amount', 'dueDate', 'category', 'kind',
+              'status', 'accountId', 'paidAt', 'notes', 'updatedAt'
+            ])
+          )
+          && hasWorkspaceMasterGate(userId)
+          && (!('accountId' in incoming()) || hasAccountInWorkspace(userId, incoming().accountId));
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(billId);
       }
 
       // Savings Goals

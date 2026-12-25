@@ -2,6 +2,7 @@ import type {
   BankAccount,
   FinanceDataset,
   HistoricalSnapshot,
+  PayableBill,
   SavingsGoal,
   Transaction,
   UserPreferences,
@@ -24,6 +25,10 @@ function dateDaysAgo(daysAgo: number): string {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function dateDaysFromNow(daysAhead: number): string {
+  return dateDaysAgo(-daysAhead);
 }
 
 /**
@@ -285,6 +290,70 @@ export function buildInitialMockDataset(): FinanceDataset {
     },
   ];
 
+  const bills: PayableBill[] = [
+    {
+      id: 'bill_luz',
+      ownerId: LOCAL_OWNER_ID,
+      description: 'Conta de luz',
+      amount: 186.4,
+      dueDate: dateDaysAgo(3),
+      category: 'Moradia',
+      kind: 'bill',
+      status: 'pending',
+      accountId: 'acc_nubank_cc',
+      createdAt: isoDaysAgo(10),
+    },
+    {
+      id: 'bill_aluguel',
+      ownerId: LOCAL_OWNER_ID,
+      description: 'Aluguel de janeiro',
+      amount: 2850.0,
+      dueDate: dateDaysFromNow(0),
+      category: 'Moradia',
+      kind: 'bill',
+      status: 'pending',
+      accountId: 'acc_itau_cc',
+      createdAt: isoDaysAgo(8),
+    },
+    {
+      id: 'bill_cartao',
+      ownerId: LOCAL_OWNER_ID,
+      description: 'Fatura cartão Nubank',
+      amount: 1240.9,
+      dueDate: dateDaysFromNow(5),
+      category: 'Compras',
+      kind: 'credit_card',
+      status: 'pending',
+      accountId: 'acc_nubank_cc',
+      createdAt: isoDaysAgo(4),
+    },
+    {
+      id: 'bill_ipva',
+      ownerId: LOCAL_OWNER_ID,
+      description: 'IPVA · 2ª parcela',
+      amount: 420.0,
+      dueDate: dateDaysFromNow(12),
+      category: 'Transporte',
+      kind: 'debt',
+      status: 'pending',
+      accountId: 'acc_santander_cc',
+      createdAt: isoDaysAgo(2),
+    },
+    {
+      id: 'bill_internet',
+      ownerId: LOCAL_OWNER_ID,
+      description: 'Internet fibra',
+      amount: 129.9,
+      dueDate: dateDaysAgo(6),
+      category: 'Assinaturas',
+      kind: 'bill',
+      status: 'paid',
+      accountId: 'acc_nubank_cc',
+      paidAt: dateDaysAgo(6),
+      createdAt: isoDaysAgo(14),
+    },
+  ];
+
   const savingsGoals: SavingsGoal[] = [
     {
       id: 'goal_emergencia',
@@ -346,6 +415,7 @@ export function buildInitialMockDataset(): FinanceDataset {
     accounts,
     transactions,
     savingsGoals,
+    bills,
     history,
     preferences,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -386,6 +456,7 @@ export function wipeAllFinancialState(): FinanceDataset {
     accounts: [],
     transactions: [],
     savingsGoals: [],
+    bills: [],
     history: [],
     preferences: {
       displayName: 'Usuário',

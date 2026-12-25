@@ -4,6 +4,7 @@ import {
   LayoutGrid,
   Link2,
   PiggyBank,
+  Scale,
   Settings,
   ShieldCheck,
   TrendingUp,
@@ -25,6 +26,7 @@ const PRIMARY_ITEMS: Array<{ id: NavigationTab; label: string; icon: typeof Layo
 ];
 
 const WEALTH_ITEMS: Array<{ id: NavigationTab; label: string; icon: typeof LayoutGrid }> = [
+  { id: 'wealth', label: 'Patrimônio', icon: Scale },
   { id: 'savings', label: 'Economias', icon: PiggyBank },
   { id: 'evolution', label: 'Evolução', icon: TrendingUp },
 ];

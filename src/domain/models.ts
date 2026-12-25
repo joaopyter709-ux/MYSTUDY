@@ -39,9 +39,16 @@ export type NavigationTab =
   | 'accounts'
   | 'connections'
   | 'transactions'
+  | 'wealth'
   | 'savings'
   | 'evolution'
   | 'settings';
+
+export type BillKind = 'bill' | 'credit_card' | 'debt' | 'expense';
+
+export type BillStatus = 'pending' | 'paid';
+
+export type BillDueStatus = 'paid' | 'overdue' | 'due_today' | 'upcoming';
 
 export type PeriodFilter = '6m' | '12m' | 'year';
 
@@ -106,6 +113,21 @@ export interface SavingsGoal {
   category: string;
 }
 
+export interface PayableBill {
+  id: string;
+  ownerId: string;
+  description: string;
+  amount: number;
+  dueDate: string; // YYYY-MM-DD
+  category: TransactionCategory;
+  kind: BillKind;
+  status: BillStatus;
+  accountId?: string;
+  paidAt?: string; // YYYY-MM-DD
+  notes?: string;
+  createdAt: string; // ISO 8601
+}
+
 export interface HistoricalSnapshot {
   id: string;
   ownerId: string;
@@ -132,6 +154,7 @@ export interface FinanceDataset {
   accounts: BankAccount[];
   transactions: Transaction[];
   savingsGoals: SavingsGoal[];
+  bills: PayableBill[];
   history: HistoricalSnapshot[];
   preferences: UserPreferences;
   schemaVersion: number;

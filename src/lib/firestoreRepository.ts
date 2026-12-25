@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -17,6 +18,7 @@ import type {
   BankAccount,
   FinanceDataset,
   HistoricalSnapshot,
+  PayableBill,
   PeriodFilter,
   SavingsGoal,
   Transaction,
@@ -175,11 +177,13 @@ export async function loadUserFinanceDataset(user: User): Promise<{
   const accountsPath = `users/${uid}/accounts`;
   const txPath = `users/${uid}/transactions`;
   const goalsPath = `users/${uid}/savingsGoals`;
+  const billsPath = `users/${uid}/bills`;
   const historyPath = `users/${uid}/history`;
 
   let accounts: BankAccount[] = [];
   let transactions: Transaction[] = [];
   let savingsGoals: SavingsGoal[] = [];
+  let bills: PayableBill[] = [];
   let history: HistoricalSnapshot[] = [];
 
   try {
@@ -267,6 +271,39 @@ export async function loadUserFinanceDataset(user: User): Promise<{
 
   try {
     const snap = await getDocs(
+      query(collection(db, billsPath), where('ownerId', '==', uid), limit(80))
+    );
+    bills = snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id),
+          ownerId: String(data.ownerId),
+          description: String(data.description),
+          amount: Number(data.amount ?? 0),
+          dueDate: String(data.dueDate),
+          category: data.category as PayableBill['category'],
+          kind:
+            data.kind === 'credit_card' || data.kind === 'debt' || data.kind === 'expense'
+              ? data.kind
+              : 'bill',
+          status: data.status === 'paid' ? 'paid' : 'pending',
+          ...(typeof data.accountId === 'string' ? { accountId: data.accountId } : {}),
+          ...(typeof data.paidAt === 'string' ? { paidAt: data.paidAt } : {}),
+          ...(typeof data.notes === 'string' ? { notes: data.notes } : {}),
+          createdAt:
+            typeof data.createdAt?.toDate === 'function'
+              ? data.createdAt.toDate().toISOString()
+              : new Date().toISOString(),
+        } satisfies PayableBill;
+      })
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, billsPath);
+  }
+
+  try {
+    const snap = await getDocs(
       query(collection(db, historyPath), where('ownerId', '==', uid), limit(24))
     );
     history = snap.docs
@@ -298,6 +335,7 @@ export async function loadUserFinanceDataset(user: User): Promise<{
       accounts,
       transactions,
       savingsGoals,
+      bills,
       history,
       preferences,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -536,6 +574,63 @@ export async function updateGoalContributionDoc(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function billPayload(uid: string, bill: PayableBill, forUpdate: boolean): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: assertValidId(bill.id),
+    ownerId: uid,
+    description: clip(bill.description || 'Conta a pagar', 120),
+    amount: safeNumber(Math.abs(bill.amount), 0.01),
+    dueDate: safeIsoDate(bill.dueDate),
+    category: clip(bill.category || 'Outros', 40),
+    kind: bill.kind,
+    status: bill.status === 'paid' ? 'paid' : 'pending',
+    updatedAt: serverTimestamp(),
+  };
+  if (bill.accountId) payload.accountId = assertValidId(bill.accountId);
+  else if (forUpdate) payload.accountId = deleteField();
+  if (bill.paidAt) payload.paidAt = safeIsoDate(bill.paidAt);
+  else if (forUpdate) payload.paidAt = deleteField();
+  if (bill.notes?.trim()) payload.notes = clip(bill.notes, 280);
+  else if (forUpdate) payload.notes = deleteField();
+  return payload;
+}
+
+export async function createBillDoc(uid: string, bill: PayableBill): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(bill.id);
+  const path = `users/${safeUid}/bills/${safeId}`;
+  try {
+    await setDoc(doc(db, 'users', safeUid, 'bills', safeId), {
+      ...billPayload(safeUid, bill, false),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBillDoc(uid: string, bill: PayableBill): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(bill.id);
+  const path = `users/${safeUid}/bills/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'users', safeUid, 'bills', safeId), billPayload(safeUid, bill, true));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBillDoc(uid: string, billId: string): Promise<void> {
+  const safeUid = assertValidId(uid);
+  const safeId = assertValidId(billId);
+  const path = `users/${safeUid}/bills/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', safeUid, 'bills', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -793,6 +888,7 @@ export async function wipeUserFirestoreData(uid: string): Promise<void> {
   const subcollections = [
     'transactions',
     'savingsGoals',
+    'bills',
     'history',
     'openFinanceConnections',
     'accounts',
