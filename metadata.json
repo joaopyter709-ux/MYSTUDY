@@ -1,0 +1,6 @@
+{
+  "name": "MYBALANCE",
+  "description": "Plataforma web privada de gestão financeira pessoal para consolidar saldos bancários, acompanhar patrimônio e monitorar receitas, despesas e economias em BRL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

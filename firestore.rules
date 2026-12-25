@@ -1,0 +1,493 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidConnectionId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 100 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidMonthKey(val) {
+      return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function isValidTimestampString(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isFiniteNumber(val) {
+      return (val is int || val is float) && val >= -1000000000 && val <= 1000000000;
+    }
+
+    function isPositiveNumber(val) {
+      return (val is int || val is float) && val > 0 && val <= 1000000000;
+    }
+
+    function isNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 1000000000;
+    }
+
+    function hasWorkspaceMasterGate(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasAccountInWorkspace(userId, accountId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/accounts/$(accountId));
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap — no existing()/diff() inside)
+    // Exact maxLength & regex synchronized with firebase-blueprint.json
+    // ---------------------------------------------------------
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll(['ownerId', 'schemaVersion', 'demoSeeded', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'schemaVersion', 'demoSeeded', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.demoSeeded is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll(['ownerId', 'hideBalances', 'currency', 'defaultPeriod', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'hideBalances', 'currency', 'defaultPeriod', 'updatedAt'])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.hideBalances is bool
+        && data.currency == 'BRL'
+        && data.defaultPeriod in ['6m', '12m', 'year']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBankAccount(data, userId, accountId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'institutionId', 'nickname', 'type', 'balance',
+          'currency', 'includeInNetWorth', 'syncSource', 'lastUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'institutionId', 'customInstitutionName', 'nickname', 'type', 'balance',
+          'currency', 'includeInNetWorth', 'syncSource', 'notes', 'lastUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id == accountId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 40
+        && data.institutionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('customInstitutionName' in data) || (data.customInstitutionName is string && data.customInstitutionName.size() <= 60))
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 60
+        && data.type in ['checking', 'savings', 'investment', 'wallet']
+        && isFiniteNumber(data.balance)
+        && data.currency == 'BRL'
+        && data.includeInNetWorth is bool
+        && data.syncSource in ['manual', 'open_finance', 'statement_import']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
+        && isValidTimestampString(data.lastUpdatedAt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId, txId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'accountId', 'type', 'category', 'description',
+          'amount', 'date', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'accountId', 'type', 'category', 'description',
+          'amount', 'date', 'source', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.id == txId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidId(data.accountId)
+        && data.type in ['income', 'expense', 'saving']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 120
+        && isPositiveNumber(data.amount)
+        && isValidIsoDate(data.date)
+        && data.source in ['manual', 'open_finance', 'statement_import']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 280))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavingsGoal(data, userId, goalId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'accountId', 'name', 'targetAmount',
+          'currentAmount', 'targetDate', 'category', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'accountId', 'name', 'targetAmount',
+          'currentAmount', 'targetDate', 'category', 'createdAt', 'updatedAt'
+        ])
+        && data.id == goalId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidId(data.accountId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isPositiveNumber(data.targetAmount)
+        && isNonNegativeNumber(data.currentAmount)
+        && isValidIsoDate(data.targetDate)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoricalSnapshot(data, userId, snapshotId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'monthKey', 'label', 'totalNetWorth', 'checkingTotal',
+          'savingsTotal', 'investmentTotal', 'income', 'expense', 'saved',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'monthKey', 'label', 'totalNetWorth', 'checkingTotal',
+          'savingsTotal', 'investmentTotal', 'income', 'expense', 'saved',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == snapshotId
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidMonthKey(data.monthKey)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 16
+        && isFiniteNumber(data.totalNetWorth)
+        && isFiniteNumber(data.checkingTotal)
+        && isFiniteNumber(data.savingsTotal)
+        && isFiniteNumber(data.investmentTotal)
+        && isNonNegativeNumber(data.income)
+        && isNonNegativeNumber(data.expense)
+        && isFiniteNumber(data.saved)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOpenFinanceConnection(data, userId, connectionId) {
+      return data.keys().hasAll([
+          'itemId', 'ownerId', 'institutionId', 'provider', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'itemId', 'ownerId', 'institutionId', 'provider', 'status',
+          'consentExpiresAt', 'lastSyncedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.itemId == connectionId
+        && isValidConnectionId(data.itemId)
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 40
+        && data.institutionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.provider in ['pluggy', 'belvo', 'klavi', 'direct_bacen']
+        && data.status in ['pending_authorization', 'active', 'expired', 'revoked', 'error']
+        && (!('consentExpiresAt' in data) || isValidTimestampString(data.consentExpiresAt))
+        && (!('lastSyncedAt' in data) || isValidTimestampString(data.lastSyncedAt))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Root Owner Workspace (/users/{userId}) — No PII
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Mark demo data seeded (one-way false -> true)
+          (existing().demoSeeded == false
+            && incoming().demoSeeded == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['demoSeeded', 'updatedAt']))
+          ||
+          // Action: Workspace schema update
+          (incoming().diff(existing()).affectedKeys().hasOnly(['schemaVersion', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // Isolated PII subcollection
+      match /private/profile {
+        allow get: if isOwner(userId) && isValidId(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidUserPrivateProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidUserPrivateProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+      }
+
+      // User Preferences
+      match /settings/preferences {
+        allow get: if isOwner(userId) && isValidId(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidUserPreferences(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidUserPreferences(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['hideBalances', 'defaultPeriod', 'updatedAt'])
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+      }
+
+      // Bank Accounts
+      match /accounts/{accountId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(accountId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(accountId)
+          && isValidBankAccount(incoming(), userId, accountId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(accountId)
+          && isValidBankAccount(incoming(), userId, accountId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Full edit
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'institutionId', 'customInstitutionName', 'nickname', 'type',
+              'balance', 'includeInNetWorth', 'notes', 'lastUpdatedAt', 'updatedAt'
+            ])
+            ||
+            // Action: Quick balance update
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastUpdatedAt', 'updatedAt'])
+            ||
+            // Action: Toggle net worth inclusion
+            incoming().diff(existing()).affectedKeys().hasOnly(['includeInNetWorth', 'updatedAt'])
+          )
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(accountId);
+      }
+
+      // Transactions (referential integrity against /accounts/{accountId})
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(transactionId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isValidTransaction(incoming(), userId, transactionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId)
+          && hasAccountInWorkspace(userId, incoming().accountId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isValidTransaction(incoming(), userId, transactionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'accountId', 'type', 'category', 'description', 'amount', 'date', 'notes', 'updatedAt'
+          ])
+          && hasWorkspaceMasterGate(userId)
+          && hasAccountInWorkspace(userId, incoming().accountId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(transactionId);
+      }
+
+      // Savings Goals
+      match /savingsGoals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(goalId)
+          && isValidSavingsGoal(incoming(), userId, goalId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId)
+          && hasAccountInWorkspace(userId, incoming().accountId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(goalId)
+          && isValidSavingsGoal(incoming(), userId, goalId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Contribute to goal
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentAmount', 'updatedAt'])
+            ||
+            // Action: Edit goal details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accountId', 'name', 'targetAmount', 'currentAmount', 'targetDate', 'category', 'updatedAt'
+            ])
+          )
+          && hasWorkspaceMasterGate(userId)
+          && hasAccountInWorkspace(userId, incoming().accountId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(goalId);
+      }
+
+      // Historical Snapshots
+      match /history/{snapshotId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(snapshotId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(snapshotId)
+          && isValidHistoricalSnapshot(incoming(), userId, snapshotId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(snapshotId)
+          && isValidHistoricalSnapshot(incoming(), userId, snapshotId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().monthKey == existing().monthKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'totalNetWorth', 'checkingTotal', 'savingsTotal',
+            'investmentTotal', 'income', 'expense', 'saved', 'updatedAt'
+          ])
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(snapshotId);
+      }
+
+      // Open Finance Connections (Non-secret metadata only — never tokens or passwords)
+      match /openFinanceConnections/{connectionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidConnectionId(connectionId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidConnectionId(connectionId)
+          && isValidOpenFinanceConnection(incoming(), userId, connectionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasWorkspaceMasterGate(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidConnectionId(connectionId)
+          && isValidOpenFinanceConnection(incoming(), userId, connectionId)
+          && existing().status != 'revoked'
+          && incoming().itemId == existing().itemId
+          && incoming().ownerId == existing().ownerId
+          && incoming().institutionId == existing().institutionId
+          && incoming().provider == existing().provider
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Sync metadata update
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastSyncedAt', 'consentExpiresAt', 'updatedAt'])
+            ||
+            // Action: Status transition (e.g., active -> expired / revoked)
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastSyncedAt', 'updatedAt'])
+          )
+          && hasWorkspaceMasterGate(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidConnectionId(connectionId);
+      }
+    }
+  }
+}

@@ -1,0 +1,234 @@
+import { useMemo, useState } from 'react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import type { BankAccount, Transaction, TransactionType } from '../domain/models.ts';
+import { TRANSACTION_TYPE_LABELS } from '../data/institutions.ts';
+import { formatBRL, formatDateBR } from '../utils/formatters.ts';
+import { CategoryIcon } from './CategoryIcon.tsx';
+
+interface TransactionsViewProps {
+  transactions: Transaction[];
+  accounts: BankAccount[];
+  hideBalances: boolean;
+  onAddTransaction: (defaultType?: TransactionType) => void;
+  onEditTransaction: (tx: Transaction) => void;
+  onDeleteTransaction: (txId: string) => void;
+}
+
+export function TransactionsView({
+  transactions,
+  accounts,
+  hideBalances,
+  onAddTransaction,
+  onEditTransaction,
+  onDeleteTransaction,
+}: TransactionsViewProps) {
+  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
+  const [accountFilter, setAccountFilter] = useState<string>('all');
+  const [search, setSearch] = useState('');
+
+  const accountMap = useMemo(() => {
+    const map = new Map<string, BankAccount>();
+    for (const acc of accounts) map.set(acc.id, acc);
+    return map;
+  }, [accounts]);
+
+  const filteredTransactions = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return [...transactions]
+      .filter((tx) => {
+        if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+        if (accountFilter !== 'all' && tx.accountId !== accountFilter) return false;
+        if (!query) return true;
+        return (
+          tx.description.toLowerCase().includes(query) ||
+          tx.category.toLowerCase().includes(query) ||
+          (accountMap.get(tx.accountId)?.nickname.toLowerCase().includes(query) ?? false)
+        );
+      })
+      .sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : b.createdAt.localeCompare(a.createdAt)));
+  }, [transactions, typeFilter, accountFilter, search, accountMap]);
+
+  const totals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    let saving = 0;
+    for (const tx of filteredTransactions) {
+      if (tx.type === 'income') income += tx.amount;
+      else if (tx.type === 'expense') expense += tx.amount;
+      else saving += tx.amount;
+    }
+    return { income, expense, saving, net: income - expense };
+  }, [filteredTransactions]);
+
+  return (
+    <div className="space-y-5 animate-fade-slide">
+      {/* Period Totals Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-[#141918] border border-[#202826] rounded-2xl p-4">
+          <p className="text-[12px] text-[#8FA19B]">Entradas</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#16C784] tabular-nums mt-1">
+            {formatBRL(totals.income, hideBalances)}
+          </p>
+        </div>
+        <div className="bg-[#141918] border border-[#202826] rounded-2xl p-4">
+          <p className="text-[12px] text-[#8FA19B]">Saídas</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#E67C7C] tabular-nums mt-1">
+            {formatBRL(totals.expense, hideBalances)}
+          </p>
+        </div>
+        <div className="bg-[#141918] border border-[#202826] rounded-2xl p-4">
+          <p className="text-[12px] text-[#8FA19B]">Economias</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#22B8CF] tabular-nums mt-1">
+            {formatBRL(totals.saving, hideBalances)}
+          </p>
+        </div>
+        <div className="bg-[#141918] border border-[#202826] rounded-2xl p-4">
+          <p className="text-[12px] text-[#8FA19B]">Saldo líquido</p>
+          <p className="text-[20px] sm:text-[22px] font-bold text-[#F2F7F5] tabular-nums mt-1">
+            {formatBRL(totals.net, hideBalances)}
+          </p>
+        </div>
+      </div>
+
+      {/* Filters Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
+            {([
+              { id: 'all', label: 'Todas' },
+              { id: 'income', label: 'Receitas' },
+              { id: 'expense', label: 'Despesas' },
+              { id: 'saving', label: 'Economias' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTypeFilter(opt.id)}
+                className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                  typeFilter === opt.id
+                    ? 'bg-[#202927] text-[#F2F7F5]'
+                    : 'text-[#82948E] hover:text-[#E2EDE9]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            aria-label="Filtrar por conta bancária"
+            className="bg-[#141918] border border-[#202826] rounded-xl px-3 py-2 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
+          >
+            <option value="all">Todas as contas</option>
+            {accounts.map((acc) => (
+              <option key={acc.id} value={acc.id}>
+                {acc.nickname}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <div className="relative flex-1 lg:w-[230px]">
+            <Search className="w-4 h-4 text-[#6D807A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar descrição..."
+              aria-label="Buscar movimentações"
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#141918] border border-[#202826] text-[13px] text-[#F2F7F5] placeholder:text-[#5F716B] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onAddTransaction(typeFilter === 'all' ? 'expense' : typeFilter)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16C784] hover:bg-[#19D88F] text-[#071510] text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span className="hidden sm:inline">Registrar</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Ledger Card */}
+      <section className="bg-[#141918] border border-[#202826] rounded-2xl overflow-hidden">
+        {filteredTransactions.length === 0 ? (
+          <div className="p-10 text-center">
+            <p className="text-[15px] font-medium text-[#D8E5E0]">Nenhuma movimentação encontrada.</p>
+            <p className="text-[13px] text-[#7B8E88] mt-1">
+              Ajuste os filtros ou registre uma nova entrada, despesa ou economia.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#1E2624]">
+            {filteredTransactions.map((tx) => {
+              const acc = accountMap.get(tx.accountId);
+              const sign = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '';
+              const valueColor =
+                tx.type === 'income'
+                  ? 'text-[#16C784]'
+                  : tx.type === 'saving'
+                    ? 'text-[#22B8CF]'
+                    : 'text-[#E67C7C]';
+
+              return (
+                <div
+                  key={tx.id}
+                  className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#18201E] transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <CategoryIcon category={tx.category} type={tx.type} />
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium text-[#F2F7F5] truncate">
+                        {tx.description}
+                      </p>
+                      <p className="text-[12px] text-[#7B8E88] truncate mt-0.5">
+                        {TRANSACTION_TYPE_LABELS[tx.type]}
+                        <span aria-hidden="true"> · </span>
+                        {tx.category}
+                        <span aria-hidden="true"> · </span>
+                        {acc?.nickname ?? 'Conta removida'}
+                        <span aria-hidden="true"> · </span>
+                        {formatDateBR(tx.date)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                    <span className={`text-[14px] font-semibold tabular-nums ${valueColor}`}>
+                      {sign}
+                      {formatBRL(tx.amount, hideBalances)}
+                    </span>
+
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onEditTransaction(tx)}
+                        aria-label={`Editar ${tx.description}`}
+                        className="p-2 rounded-lg text-[#7C8F89] hover:text-[#F2F7F5] hover:bg-[#222C29] transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTransaction(tx.id)}
+                        aria-label={`Excluir ${tx.description}`}
+                        className="p-2 rounded-lg text-[#7C8F89] hover:text-[#E67C7C] hover:bg-[#261A1A] transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

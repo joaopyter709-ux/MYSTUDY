@@ -1,0 +1,168 @@
+/**
+ * Core domain models for MYBALANCE.
+ * Designed to stay completely decoupled from any specific persistence layer
+ * (localStorage mock today, PostgreSQL / Cloud SQL / Supabase tomorrow).
+ *
+ * SECURITY RULE: Never add bank passwords, PINs, tokens, or banking credentials
+ * to any account entity.
+ */
+
+export type CurrencyCode = 'BRL';
+
+export type AccountType = 'checking' | 'savings' | 'investment' | 'wallet';
+
+export type SyncSource = 'manual' | 'open_finance' | 'statement_import';
+
+export type TransactionType = 'income' | 'expense' | 'saving';
+
+export type TransactionCategory =
+  | 'Salário'
+  | 'Freelance'
+  | 'Rendimentos'
+  | 'Reembolso'
+  | 'Moradia'
+  | 'Alimentação'
+  | 'Transporte'
+  | 'Saúde'
+  | 'Assinaturas'
+  | 'Lazer'
+  | 'Educação'
+  | 'Compras'
+  | 'Reserva de Emergência'
+  | 'Investimentos'
+  | 'Metas'
+  | 'Ajuste de Saldo'
+  | 'Outros';
+
+export type NavigationTab =
+  | 'overview'
+  | 'accounts'
+  | 'connections'
+  | 'transactions'
+  | 'savings'
+  | 'evolution'
+  | 'settings';
+
+export type PeriodFilter = '6m' | '12m' | 'year';
+
+export type BankCategory =
+  | 'major'
+  | 'digital'
+  | 'cooperative'
+  | 'investment'
+  | 'wallet'
+  | 'regional'
+  | 'other';
+
+export interface BankInstitution {
+  id: string;
+  code: string;
+  name: string;
+  shortName: string;
+  /** Subtle accent color tuned for dark obsidian backgrounds */
+  accentHex: string;
+  /** 2-3 character monogram used in clean dark icon badges */
+  monogram: string;
+  category?: BankCategory;
+}
+
+export interface BankAccount {
+  id: string;
+  ownerId: string;
+  institutionId: string;
+  customInstitutionName?: string;
+  nickname: string;
+  type: AccountType;
+  balance: number;
+  currency: CurrencyCode;
+  includeInNetWorth: boolean;
+  syncSource: SyncSource;
+  lastUpdatedAt: string; // ISO 8601
+  notes?: string;
+}
+
+export interface Transaction {
+  id: string;
+  ownerId: string;
+  accountId: string;
+  type: TransactionType;
+  category: TransactionCategory;
+  description: string;
+  amount: number; // Always positive; sign is determined by `type`
+  date: string; // YYYY-MM-DD
+  createdAt: string; // ISO 8601
+  source: SyncSource;
+  notes?: string;
+}
+
+export interface SavingsGoal {
+  id: string;
+  ownerId: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  targetDate: string; // YYYY-MM-DD
+  accountId: string;
+  category: string;
+}
+
+export interface HistoricalSnapshot {
+  id: string;
+  ownerId: string;
+  monthKey: string; // YYYY-MM
+  label: string; // e.g., "Jul", "Ago"
+  totalNetWorth: number;
+  checkingTotal: number;
+  savingsTotal: number;
+  investmentTotal: number;
+  income: number;
+  expense: number;
+  saved: number;
+}
+
+export interface UserPreferences {
+  displayName: string;
+  hideBalances: boolean;
+  currency: CurrencyCode;
+  defaultPeriod: PeriodFilter;
+}
+
+export interface FinanceDataset {
+  ownerId: string;
+  accounts: BankAccount[];
+  transactions: Transaction[];
+  savingsGoals: SavingsGoal[];
+  history: HistoricalSnapshot[];
+  preferences: UserPreferences;
+  schemaVersion: number;
+}
+
+/**
+ * Architectural port for future official Open Finance integrations.
+ * Intentionally unimplemented in Phase 1 (no mock bank connections).
+ */
+export interface OpenFinanceProviderPort {
+  readonly providerName: string;
+  getConsentUrl(ownerId: string, institutionCode: string): Promise<string>;
+  revokeConsent(ownerId: string, consentId: string): Promise<void>;
+  fetchAuthorizedBalances(ownerId: string, consentId: string): Promise<Array<{
+    externalAccountRef: string;
+    balance: number;
+    currency: CurrencyCode;
+    asOf: string;
+  }>>;
+}
+
+/**
+ * Architectural port for future OFX / CSV bank statement imports.
+ * Intentionally unimplemented in Phase 1.
+ */
+export interface StatementImportPort {
+  readonly supportedFormats: ReadonlyArray<'csv' | 'ofx'>;
+  parsePreview(rawContent: string, format: 'csv' | 'ofx'): Promise<Array<{
+    date: string;
+    description: string;
+    amount: number;
+    suggestedType: TransactionType;
+  }>>;
+}
