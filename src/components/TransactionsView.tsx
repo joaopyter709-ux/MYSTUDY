@@ -2,8 +2,14 @@ import { useMemo, useState } from 'react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { BankAccount, Transaction, TransactionType } from '../domain/models.ts';
 import { TRANSACTION_TYPE_LABELS } from '../data/institutions.ts';
-import { formatBRL, formatDateBR } from '../utils/formatters.ts';
+import { formatBRL, formatDateBR, formatMonthLabelBR } from '../utils/formatters.ts';
+import {
+  transactionAmountClass,
+  transactionAmountPrefix,
+  transactionKindLabel,
+} from '../utils/transactionDisplay.ts';
 import { CategoryIcon } from './CategoryIcon.tsx';
+import { DateFieldBR } from './DateFieldBR.tsx';
 
 interface TransactionsViewProps {
   transactions: Transaction[];
@@ -13,6 +19,8 @@ interface TransactionsViewProps {
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
 }
+
+type SortMode = 'newest' | 'oldest' | 'highest' | 'lowest';
 
 export function TransactionsView({
   transactions,
@@ -25,6 +33,10 @@ export function TransactionsView({
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [monthFilter, setMonthFilter] = useState<string>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
 
   const accountMap = useMemo(() => {
     const map = new Map<string, BankAccount>();
@@ -32,12 +44,20 @@ export function TransactionsView({
     return map;
   }, [accounts]);
 
+  const monthOptions = useMemo(() => {
+    const keys = Array.from(new Set(transactions.map((tx) => tx.date.slice(0, 7)))).sort().reverse();
+    return keys;
+  }, [transactions]);
+
   const filteredTransactions = useMemo(() => {
     const query = search.trim().toLowerCase();
     return [...transactions]
       .filter((tx) => {
         if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
         if (accountFilter !== 'all' && tx.accountId !== accountFilter) return false;
+        if (monthFilter !== 'all' && !tx.date.startsWith(monthFilter)) return false;
+        if (dateFrom && tx.date < dateFrom) return false;
+        if (dateTo && tx.date > dateTo) return false;
         if (!query) return true;
         return (
           tx.description.toLowerCase().includes(query) ||
@@ -45,8 +65,15 @@ export function TransactionsView({
           (accountMap.get(tx.accountId)?.nickname.toLowerCase().includes(query) ?? false)
         );
       })
-      .sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : b.createdAt.localeCompare(a.createdAt)));
-  }, [transactions, typeFilter, accountFilter, search, accountMap]);
+      .sort((a, b) => {
+        if (sortMode === 'highest') return b.amount - a.amount || b.date.localeCompare(a.date);
+        if (sortMode === 'lowest') return a.amount - b.amount || b.date.localeCompare(a.date);
+        if (sortMode === 'oldest') {
+          return a.date > b.date ? 1 : a.date < b.date ? -1 : a.createdAt.localeCompare(b.createdAt);
+        }
+        return b.date > a.date ? 1 : b.date < a.date ? -1 : b.createdAt.localeCompare(a.createdAt);
+      });
+  }, [transactions, typeFilter, accountFilter, search, accountMap, monthFilter, dateFrom, dateTo, sortMode]);
 
   const totals = useMemo(() => {
     let income = 0;
@@ -77,7 +104,7 @@ export function TransactionsView({
           </p>
         </div>
         <div className="bg-[#141918] border border-[#202826] rounded-2xl p-4">
-          <p className="text-[12px] text-[#8FA19B]">Economias</p>
+          <p className="text-[12px] text-[#8FA19B]">Economias / aportes</p>
           <p className="text-[20px] sm:text-[22px] font-bold text-[#22B8CF] tabular-nums mt-1">
             {formatBRL(totals.saving, hideBalances)}
           </p>
@@ -91,66 +118,115 @@ export function TransactionsView({
       </div>
 
       {/* Filters Toolbar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
-            {([
-              { id: 'all', label: 'Todas' },
-              { id: 'income', label: 'Receitas' },
-              { id: 'expense', label: 'Despesas' },
-              { id: 'saving', label: 'Economias' },
-            ] as const).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setTypeFilter(opt.id)}
-                className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
-                  typeFilter === opt.id
-                    ? 'bg-[#202927] text-[#F2F7F5]'
-                    : 'text-[#82948E] hover:text-[#E2EDE9]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center p-1 rounded-xl bg-[#141918] border border-[#202826]">
+              {([
+                { id: 'all', label: 'Todas' },
+                { id: 'income', label: 'Receitas' },
+                { id: 'expense', label: 'Despesas' },
+                { id: 'saving', label: 'Economias' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTypeFilter(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                    typeFilter === opt.id
+                      ? 'bg-[#202927] text-[#F2F7F5]'
+                      : 'text-[#82948E] hover:text-[#E2EDE9]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              aria-label="Filtrar por conta bancária"
+              className="bg-[#141918] border border-[#202826] rounded-xl px-3 py-2 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
+            >
+              <option value="all">Todas as contas</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.nickname}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              aria-label="Filtrar por mês"
+              className="bg-[#141918] border border-[#202826] rounded-xl px-3 py-2 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
+            >
+              <option value="all">Todos os meses</option>
+              {monthOptions.map((monthKey) => (
+                <option key={monthKey} value={monthKey}>
+                  {formatMonthLabelBR(monthKey)}
+                </option>
+              ))}
+            </select>
+
           </div>
 
-          <select
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-            aria-label="Filtrar por conta bancária"
-            className="bg-[#141918] border border-[#202826] rounded-xl px-3 py-2 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
-          >
-            <option value="all">Todas as contas</option>
-            {accounts.map((acc) => (
-              <option key={acc.id} value={acc.id}>
-                {acc.nickname}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex-1 lg:w-[320px]">
+              <Search className="w-4 h-4 text-[#6D807A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar descrição, conta, categoria"
+                aria-label="Buscar movimentações"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#141918] border border-[#202826] text-[13px] text-[#F2F7F5] placeholder:text-[#7A8C86] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onAddTransaction(typeFilter === 'all' ? 'expense' : typeFilter)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16C784] hover:bg-[#19D88F] text-[#071510] text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span className="hidden sm:inline">Registrar</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex-1 lg:w-[230px]">
-            <Search className="w-4 h-4 text-[#6D807A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar descrição..."
-              aria-label="Buscar movimentações"
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#141918] border border-[#202826] text-[13px] text-[#F2F7F5] placeholder:text-[#5F716B] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50"
-            />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-3xl">
+          <div>
+            <label htmlFor="tx-date-from" className="block text-[12px] text-[#9AADA6] mb-1">
+              De
+            </label>
+            <DateFieldBR id="tx-date-from" value={dateFrom} onChange={setDateFrom} />
           </div>
-
-          <button
-            type="button"
-            onClick={() => onAddTransaction(typeFilter === 'all' ? 'expense' : typeFilter)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16C784] hover:bg-[#19D88F] text-[#071510] text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span className="hidden sm:inline">Registrar</span>
-          </button>
+          <div>
+            <label htmlFor="tx-date-to" className="block text-[12px] text-[#9AADA6] mb-1">
+              Até
+            </label>
+            <DateFieldBR id="tx-date-to" value={dateTo} onChange={setDateTo} />
+          </div>
+          <div>
+            <label htmlFor="tx-sort" className="block text-[12px] text-[#9AADA6] mb-1">
+              Ordenar
+            </label>
+            <select
+              id="tx-sort"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              aria-label="Ordenar movimentações"
+              className="w-full bg-[#141918] border border-[#202826] rounded-xl px-3 py-2.5 text-[12.5px] font-medium text-[#CFE0DA] focus:outline-none focus:ring-2 focus:ring-[#16C784]/50 cursor-pointer"
+            >
+              <option value="newest">Mais recentes</option>
+              <option value="oldest">Mais antigas</option>
+              <option value="highest">Maior valor</option>
+              <option value="lowest">Menor valor</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -167,13 +243,6 @@ export function TransactionsView({
           <div className="divide-y divide-[#1E2624]">
             {filteredTransactions.map((tx) => {
               const acc = accountMap.get(tx.accountId);
-              const sign = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '';
-              const valueColor =
-                tx.type === 'income'
-                  ? 'text-[#16C784]'
-                  : tx.type === 'saving'
-                    ? 'text-[#22B8CF]'
-                    : 'text-[#E67C7C]';
 
               return (
                 <div
@@ -183,11 +252,18 @@ export function TransactionsView({
                   <div className="flex items-center gap-3.5 min-w-0">
                     <CategoryIcon category={tx.category} type={tx.type} />
                     <div className="min-w-0">
-                      <p className="text-[14px] font-medium text-[#F2F7F5] truncate">
-                        {tx.description}
-                      </p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-[14px] font-medium text-[#F2F7F5] truncate">
+                          {tx.description}
+                        </p>
+                        {tx.type === 'saving' && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#10282E] border border-[#1F5560] text-[10.5px] font-semibold text-[#5ED4E6] shrink-0">
+                            Aporte
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[12px] text-[#7B8E88] truncate mt-0.5">
-                        {TRANSACTION_TYPE_LABELS[tx.type]}
+                        {tx.type === 'saving' ? transactionKindLabel(tx.type) : TRANSACTION_TYPE_LABELS[tx.type]}
                         <span aria-hidden="true"> · </span>
                         {tx.category}
                         <span aria-hidden="true"> · </span>
@@ -199,27 +275,29 @@ export function TransactionsView({
                   </div>
 
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                    <span className={`text-[14px] font-semibold tabular-nums ${valueColor}`}>
-                      {sign}
+                    <span className={`text-[14px] font-semibold tabular-nums ${transactionAmountClass(tx.type)}`}>
+                      {transactionAmountPrefix(tx.type)}
                       {formatBRL(tx.amount, hideBalances)}
                     </span>
 
-                    <div className="flex items-center gap-0.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onEditTransaction(tx)}
                         aria-label={`Editar ${tx.description}`}
-                        className="p-2 rounded-lg text-[#7C8F89] hover:text-[#F2F7F5] hover:bg-[#222C29] transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#26322E] text-[#C5D5CF] hover:text-[#F2F7F5] hover:bg-[#222C29] transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline text-[12px] font-medium">Editar</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteTransaction(tx.id)}
                         aria-label={`Excluir ${tx.description}`}
-                        className="p-2 rounded-lg text-[#7C8F89] hover:text-[#E67C7C] hover:bg-[#261A1A] transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#442929] text-[#E67C7C] hover:bg-[#261A1A] transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline text-[12px] font-medium">Excluir</span>
                       </button>
                     </div>
                   </div>

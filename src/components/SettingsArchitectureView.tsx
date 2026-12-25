@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { FinanceDataset } from '../domain/models.ts';
 import { useFirebaseAuth } from '../lib/firebaseAuthContext.tsx';
+import { AdvancedDiagnostics } from './AdvancedDiagnostics.tsx';
 
 interface SecurityOverviewResponse {
   verifiedActive: Array<{ id: string; label: string; active: boolean }>;
@@ -50,6 +51,7 @@ interface SecurityEventItem {
 interface SettingsArchitectureViewProps {
   dataset: FinanceDataset;
   inactivityMinutes: number;
+  focusPrivacy?: boolean;
   onInactivityMinutesChange: (minutes: number) => void;
   onLockScreenNow: () => void;
   onToggleHideBalances: () => void;
@@ -116,6 +118,7 @@ function formatEventTime(iso: string): string {
 export function SettingsArchitectureView({
   dataset,
   inactivityMinutes,
+  focusPrivacy = false,
   onInactivityMinutesChange,
   onLockScreenNow,
   onToggleHideBalances,
@@ -157,6 +160,11 @@ export function SettingsArchitectureView({
   useEffect(() => {
     void loadSecurityData();
   }, [loadSecurityData]);
+
+  useEffect(() => {
+    if (!focusPrivacy) return;
+    document.getElementById('privacy-security')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [focusPrivacy]);
 
   const pendingItems = overview
     ? [
@@ -248,7 +256,10 @@ export function SettingsArchitectureView({
       )}
 
       {/* Privacy & Session Lock Controls */}
-      <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">
+      <section
+        id="privacy-security"
+        className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6 scroll-mt-24"
+      >
         <div className="flex items-center gap-2.5 mb-4">
           <Clock className="w-4 h-4 text-[#16C784]" />
           <h3 className="text-[16px] font-semibold text-[#F2F7F5]">
@@ -409,74 +420,92 @@ export function SettingsArchitectureView({
         </section>
       </div>
 
-      {/* Real Sanitized Security Events Log */}
-      <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div>
-            <h3 className="text-[16px] font-semibold text-[#F2F7F5]">
-              Eventos recentes de segurança (servidor)
-            </h3>
-            <p className="text-[12.5px] text-[#7B8E88] mt-0.5">
-              Registro sanitizado: nunca armazena saldos, contas, senhas, tokens ou IPs brutos.
-            </p>
+      <AdvancedDiagnostics description="Eventos do servidor, caminhos internos e regras técnicas de isolamento. Nada aqui altera seus saldos ou conexões.">
+        <section>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 className="text-[16px] font-semibold text-[#F2F7F5]">
+                Eventos recentes de segurança (servidor)
+              </h3>
+              <p className="text-[12.5px] text-[#7B8E88] mt-0.5">
+                Registro sanitizado: nunca armazena saldos, contas, senhas, tokens ou IPs brutos.
+              </p>
+            </div>
           </div>
-        </div>
 
-        {events.length === 0 ? (
-          <p className="text-[13px] text-[#7B8E88] py-4">Nenhum evento registrado ainda.</p>
-        ) : (
-          <div className="divide-y divide-[#1E2624]">
-            {events.map((ev) => (
-              <div
-                key={ev.id}
-                className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[12.5px]"
-              >
-                <div className="min-w-0">
-                  <p className="text-[#E6F0EC] font-medium truncate">{ev.summary}</p>
-                  <p className="text-[#72857F] font-mono text-[11.5px] mt-0.5">
-                    {ev.method} {ev.route} · HTTP {ev.statusCode} · origem #{ev.clientRef}
-                  </p>
+          {events.length === 0 ? (
+            <p className="text-[13px] text-[#7B8E88] py-4">Nenhum evento registrado ainda.</p>
+          ) : (
+            <div className="divide-y divide-[#1E2624]">
+              {events.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[12.5px]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[#E6F0EC] font-medium truncate">{ev.summary}</p>
+                    <p className="text-[#72857F] font-mono text-[11.5px] mt-0.5">
+                      {ev.method} {ev.route} · HTTP {ev.statusCode} · origem #{ev.clientRef}
+                    </p>
+                  </div>
+                  <span className="text-[#8FA19B] tabular-nums shrink-0">
+                    {formatEventTime(ev.timestamp)}
+                  </span>
                 </div>
-                <span className="text-[#8FA19B] tabular-nums shrink-0">
-                  {formatEventTime(ev.timestamp)}
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <div className="flex items-center gap-2.5 mb-1">
+            <Database className="w-4 h-4 text-[#16C784]" />
+            <h3 className="text-[16px] font-semibold text-[#F2F7F5]">
+              Regras de isolamento no Firestore
+            </h3>
+          </div>
+          <p className="text-[12.5px] text-[#7B8E88] mb-4">
+            Publicadas via <code className="font-mono text-[#CFE0DA]">firestore.rules</code> com
+            validação estrita de chaves, tempo do servidor e isolamento por usuário.
+          </p>
+
+          <div className="divide-y divide-[#1E2624]">
+            {FIRESTORE_RULES_COLLECTIONS.map((table) => (
+              <div
+                key={table.name}
+                className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-2"
+              >
+                <div>
+                  <p className="font-mono text-[13px] font-medium text-[#16C784]">{table.name}</p>
+                  <p className="text-[12.5px] text-[#8FA19B] mt-0.5">{table.note}</p>
+                </div>
+                <span className="font-mono text-[11.5px] text-[#B8CAC3] whitespace-nowrap">
+                  {table.policy}
                 </span>
               </div>
             ))}
           </div>
-        )}
-      </section>
+        </section>
 
-      {/* Active Firestore Security Rules */}
-      <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">
-        <div className="flex items-center gap-2.5 mb-1">
-          <Database className="w-4 h-4 text-[#16C784]" />
-          <h3 className="text-[16px] font-semibold text-[#F2F7F5]">
-            Regras de isolamento no Firestore
-          </h3>
-        </div>
-        <p className="text-[12.5px] text-[#7B8E88] mb-4">
-          Publicadas via <code className="font-mono text-[#CFE0DA]">firestore.rules</code> com
-          validação estrita de chaves, tempo do servidor e isolamento por usuário. Recomendamos
-          revisar e endurecer essas regras antes de compartilhar o app amplamente.
-        </p>
-
-        <div className="divide-y divide-[#1E2624]">
-          {FIRESTORE_RULES_COLLECTIONS.map((table) => (
-            <div
-              key={table.name}
-              className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-2"
-            >
-              <div>
-                <p className="font-mono text-[13px] font-medium text-[#16C784]">{table.name}</p>
-                <p className="text-[12.5px] text-[#8FA19B] mt-0.5">{table.note}</p>
-              </div>
-              <span className="font-mono text-[11.5px] text-[#B8CAC3] whitespace-nowrap">
-                {table.policy}
-              </span>
+        {overview?.requiredEnvVars && overview.requiredEnvVars.length > 0 && (
+          <section>
+            <h3 className="text-[15px] font-semibold text-[#F2F7F5] mb-2">Variáveis de ambiente</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {overview.requiredEnvVars.map((item) => (
+                <div
+                  key={item.name}
+                  className="rounded-xl bg-[#101413] border border-[#202826] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                >
+                  <code className="font-mono text-[12px] text-[#16C784] truncate">{item.name}</code>
+                  <span className="text-[11.5px] text-[#7B8E88] whitespace-nowrap">
+                    {item.configured ? 'Definida' : 'Pendente'}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
+        )}
+      </AdvancedDiagnostics>
 
       {/* Encrypted Backup & Recovery Policy */}
       <section className="bg-[#141918] border border-[#202826] rounded-2xl p-5 sm:p-6">

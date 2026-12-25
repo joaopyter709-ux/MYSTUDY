@@ -69,8 +69,8 @@ export function CategoryIcon({ category, type, size = 'md' }: CategoryIconProps)
     type === 'income'
       ? 'bg-[#132922] text-[#16C784] border border-[#1E3F33]'
       : type === 'saving'
-        ? 'bg-[#12262A] text-[#22B8CF] border border-[#1D3E44]'
-        : 'bg-[#171F1D] text-[#7FE0BA] border border-[#222D2A]';
+        ? 'bg-[#10282E] text-[#5ED4E6] border border-[#1F5560]'
+        : 'bg-[#2A1818] text-[#E67C7C] border border-[#4A2929]';
 
   return (
     <div className={`inline-flex shrink-0 items-center justify-center ${boxClass} ${colorClasses}`} aria-hidden="true">

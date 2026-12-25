@@ -399,9 +399,14 @@ export function wipeAllFinancialState(): FinanceDataset {
 
 export function computeNetWorthSummary(accounts: BankAccount[]) {
   const included = accounts.filter((a) => a.includeInNetWorth);
-  const checkingTotal = included
-    .filter((a) => a.type === 'checking' || a.type === 'wallet')
+  const checkingOnlyTotal = included
+    .filter((a) => a.type === 'checking')
     .reduce((sum, a) => sum + a.balance, 0);
+  const walletTotal = included
+    .filter((a) => a.type === 'wallet')
+    .reduce((sum, a) => sum + a.balance, 0);
+  // Historical snapshots store checking + wallets together; keep this combined total for charts.
+  const checkingTotal = checkingOnlyTotal + walletTotal;
   const savingsTotal = included
     .filter((a) => a.type === 'savings')
     .reduce((sum, a) => sum + a.balance, 0);
@@ -409,12 +414,27 @@ export function computeNetWorthSummary(accounts: BankAccount[]) {
     .filter((a) => a.type === 'investment')
     .reduce((sum, a) => sum + a.balance, 0);
 
+  const institutionKeys = new Set(
+    included.map((account) =>
+      account.institutionId === 'other' && account.customInstitutionName
+        ? `other:${account.customInstitutionName}`
+        : account.institutionId
+    )
+  );
+
   return {
     totalNetWorth: checkingTotal + savingsTotal + investmentTotal,
     checkingTotal,
+    checkingOnlyTotal,
+    walletTotal,
     savingsTotal,
     investmentTotal,
     includedCount: included.length,
     totalCount: accounts.length,
+    bankCount: institutionKeys.size,
+    checkingCount: included.filter((a) => a.type === 'checking').length,
+    walletCount: included.filter((a) => a.type === 'wallet').length,
+    savingsCount: included.filter((a) => a.type === 'savings').length,
+    investmentCount: included.filter((a) => a.type === 'investment').length,
   };
 }

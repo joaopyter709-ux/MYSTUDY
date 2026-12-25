@@ -17,8 +17,8 @@
   --color-teal-series: #22b8cf;
   --color-expense-soft: #e67c7c;
   --color-ink: #f2f7f5;
-  --color-ink-secondary: #92a49e;
-  --color-ink-muted: #5d6e68;
+  --color-ink-secondary: #b7c8c2;
+  --color-ink-muted: #9aada6;
 }
 
 @layer base {
@@ -29,6 +29,12 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  html.light,
+  html.light body {
+    background-color: #f3f6f5;
+    color: #12201c;
   }
 
   /* Optical compensation and crisp alignment for financial values */
@@ -45,6 +51,15 @@
 
 .balance-card-gradient:hover {
   border-color: #295244;
+}
+
+html.light .balance-card-gradient {
+  background: linear-gradient(125deg, #f7fbf9 0%, #eef7f2 48%, #dff3e9 100%);
+  border-color: #c5ddd2;
+}
+
+html.light .balance-card-gradient:hover {
+  border-color: #9fcbb8;
 }
 
 /* Subtle custom scrollbars for dark theme */
@@ -64,6 +79,14 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #2f3c38;
+}
+
+html.light ::-webkit-scrollbar-thumb {
+  background: #c5d2cd;
+}
+
+html.light ::-webkit-scrollbar-thumb:hover {
+  background: #aebdb7;
 }
 
 /* Smooth fade-slide entrance for views and modals */
@@ -94,4 +117,242 @@
 /* Mobile safe area spacing for fixed bottom tab bar */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/*
+ * Recharts appends a measurement span to <body>. Keep it fully hidden so axis
+ * labels such as "R$ 0" / "•••" never leak onto the page.
+ */
+#recharts_measurement_span {
+  position: fixed !important;
+  top: -10000px !important;
+  left: -10000px !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Lift dim secondary copy so dates and account subtitles stay readable. */
+.text-\[\#5D6E68\],
+.text-\[\#5d6e68\],
+.text-\[\#5F716B\],
+.text-\[\#5F726C\],
+.text-\[\#586A64\],
+.text-\[\#6F827C\],
+.text-\[\#6D807A\],
+.text-\[\#6B7E78\],
+.text-\[\#72857F\],
+.text-\[\#73857F\] {
+  color: #9aada6 !important;
+}
+
+.text-\[\#7B8E88\],
+.text-\[\#7C8F89\],
+.text-\[\#82948E\],
+.text-\[\#839690\],
+.text-\[\#8FA19B\],
+.text-\[\#92A49E\],
+.text-\[\#92a49e\] {
+  color: #b4c5bf !important;
+}
+
+/* Light theme remaps the existing dark palette without rewriting every view. */
+html.light body,
+html.light .bg-\[\#0A0D0C\],
+html.light .bg-\[\#0A0D0C\]\/92,
+html.light .bg-\[\#070A09\]\/98 {
+  background-color: #f3f6f5 !important;
+  color: #12201c;
+}
+
+html.light .bg-\[\#111514\],
+html.light .bg-\[\#111514\]\/95,
+html.light .bg-\[\#111615\],
+html.light .bg-\[\#101413\],
+html.light .bg-\[\#0F1413\],
+html.light .bg-\[\#0D1311\],
+html.light .bg-\[\#141918\],
+html.light .bg-\[\#18201E\],
+html.light .bg-\[\#18221F\],
+html.light .bg-\[\#19211F\],
+html.light .bg-\[\#1B2421\],
+html.light .bg-\[\#202927\] {
+  background-color: #ffffff !important;
+}
+
+html.light .bg-\[\#172822\],
+html.light .bg-\[\#182822\],
+html.light .bg-\[\#121D1A\],
+html.light .bg-\[\#121E1A\],
+html.light .bg-\[\#132620\],
+html.light .bg-\[\#132922\],
+html.light .bg-\[\#152822\],
+html.light .bg-\[\#1B352C\],
+html.light .bg-\[\#1E362D\] {
+  background-color: #e8f6ef !important;
+}
+
+html.light .bg-\[\#211515\],
+html.light .bg-\[\#261A1A\],
+html.light .bg-\[\#2C1B1B\],
+html.light .bg-\[\#2B1B1B\],
+html.light .bg-\[\#140C0C\] {
+  background-color: #fdeeee !important;
+}
+
+html.light .border-\[\#1A211F\],
+html.light .border-\[\#1E2523\],
+html.light .border-\[\#1E2624\],
+html.light .border-\[\#202826\],
+html.light .border-\[\#222D2A\],
+html.light .border-\[\#232F2B\],
+html.light .border-\[\#24302C\],
+html.light .border-\[\#24322E\],
+html.light .border-\[\#26322E\],
+html.light .border-\[\#273530\],
+html.light .border-\[\#2A3632\],
+html.light .border-\[\#2C3A36\],
+html.light .border-\[\#2F443D\],
+html.light .border-\[\#344A43\] {
+  border-color: #d5e0db !important;
+}
+
+html.light .border-\[\#213B32\],
+html.light .border-\[\#224538\],
+html.light .border-\[\#224A3B\],
+html.light .border-\[\#234337\],
+html.light .border-\[\#244337\],
+html.light .border-\[\#28483C\] {
+  border-color: #b7d8c8 !important;
+}
+
+html.light .border-\[\#442929\],
+html.light .border-\[\#4A2929\],
+html.light .border-\[\#3B2020\] {
+  border-color: #efc4c4 !important;
+}
+
+html.light .text-\[\#F2F7F5\],
+html.light .text-\[\#f2f7f5\],
+html.light .text-\[\#EEF5F2\],
+html.light .text-\[\#E6F5EF\],
+html.light .text-\[\#E6F0EC\],
+html.light .text-\[\#E2EDE9\],
+html.light .text-\[\#D8E5E0\],
+html.light .text-\[\#D8E7E1\],
+html.light .text-\[\#DCEEE7\],
+html.light .text-\[\#CFE0DA\],
+html.light .text-\[\#C8D8D2\],
+html.light .text-\[\#C5D5CF\],
+html.light .text-\[\#C2D2CC\],
+html.light .hover\:text-\[\#F2F7F5\]:hover,
+html.light .hover\:text-\[\#E2EDE9\]:hover,
+html.light .hover\:text-\[\#CFE0DA\]:hover {
+  color: #12201c !important;
+}
+
+html.light .text-\[\#B8CAC3\],
+html.light .text-\[\#B7C8C2\],
+html.light .text-\[\#B5C6C0\],
+html.light .text-\[\#A9BCB6\],
+html.light .text-\[\#A7B9B3\],
+html.light .text-\[\#A4B8B1\],
+html.light .text-\[\#A2B6AF\],
+html.light .text-\[\#9BB0A9\],
+html.light .text-\[\#9BB3AA\],
+html.light .text-\[\#9EB0AA\],
+html.light .text-\[\#93ACA3\],
+html.light .text-\[\#8EA79E\],
+html.light .text-\[\#8D9F99\],
+html.light .text-\[\#83A197\] {
+  color: #3d524c !important;
+}
+
+html.light .text-\[\#5D6E68\],
+html.light .text-\[\#5d6e68\],
+html.light .text-\[\#5F716B\],
+html.light .text-\[\#5F726C\],
+html.light .text-\[\#586A64\],
+html.light .text-\[\#6F827C\],
+html.light .text-\[\#6D807A\],
+html.light .text-\[\#6B7E78\],
+html.light .text-\[\#72857F\],
+html.light .text-\[\#73857F\],
+html.light .text-\[\#7B8E88\],
+html.light .text-\[\#7C8F89\],
+html.light .text-\[\#82948E\],
+html.light .text-\[\#839690\],
+html.light .text-\[\#8FA19B\],
+html.light .text-\[\#92A49E\],
+html.light .text-\[\#92a49e\],
+html.light .text-\[\#9AADA6\],
+html.light .text-\[\#B4C5BF\],
+html.light .placeholder\:text-\[\#5F716B\]::placeholder,
+html.light .placeholder\:text-\[\#5F726C\]::placeholder,
+html.light .placeholder\:text-\[\#586A64\]::placeholder,
+html.light .placeholder\:text-\[\#7A8C86\]::placeholder {
+  color: #3f564f !important;
+}
+
+html.light .text-\[\#F5DADA\],
+html.light .text-\[\#F7C7C7\],
+html.light .text-\[\#E6A3A3\] {
+  color: #8f2f2f !important;
+}
+
+html.light .hover\:bg-\[\#18201E\]:hover,
+html.light .hover\:bg-\[\#19211F\]:hover,
+html.light .hover\:bg-\[\#1B2421\]:hover,
+html.light .hover\:bg-\[\#222C29\]:hover,
+html.light .hover\:bg-\[\#1E2724\]:hover {
+  background-color: #eef3f1 !important;
+}
+
+html.light .hover\:bg-\[\#1E362D\]:hover,
+html.light .hover\:bg-\[\#1B352C\]:hover,
+html.light .hover\:bg-\[\#1E352C\]:hover {
+  background-color: #d9efe4 !important;
+}
+
+html.light .recharts-cartesian-grid line {
+  stroke: #d5e0db;
+}
+
+html.light .recharts-text,
+html.light .recharts-cartesian-axis-tick text {
+  fill: #3f564f !important;
+}
+
+html.light .recharts-pie path {
+  stroke: #ffffff !important;
+}
+
+html.light .divide-\[\#1E2624\] > :not([hidden]),
+html.light .border-\[\#1E2624\],
+html.light .border-t.border-\[\#1E2624\] {
+  border-color: #d5e0db !important;
+}
+
+html.light .bg-\[\#2A1818\],
+html.light .bg-\[\#171F1D\],
+html.light .bg-\[\#10282E\],
+html.light .bg-\[\#12262A\] {
+  background-color: #f3f7f5 !important;
+}
+
+html.light .border-\[\#4A2929\],
+html.light .border-\[\#1F5560\],
+html.light .border-\[\#1D3E44\],
+html.light .border-\[\#1E3F33\] {
+  border-color: #d5e0db !important;
+}
+
+html.light .text-\[\#5ED4E6\] {
+  color: #0e7490 !important;
+}
+
+html.light .text-\[\#7FE0BA\] {
+  color: #0f7a56 !important;
 }
